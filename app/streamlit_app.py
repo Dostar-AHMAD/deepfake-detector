@@ -1,271 +1,252 @@
 """
-Streamlit Web Application for Deepfake Detection.
+Deepfake face detector: live demo of the three models side by side.
 
-A user-friendly interface to:
-- Upload images for real/fake classification
-- View Grad-CAM visualizations
-- Compare model predictions
+Tabs: Detect (upload or pick a test face), Robustness lab (damage the image and
+watch the answers change), Compare models (results from reports/), How it works.
 
-Usage:
+Usage (from the project root, so .streamlit/config.toml is picked up):
     streamlit run app/streamlit_app.py
 """
 
-import io
+import random
+import sys
+from functools import partial
+from pathlib import Path
+
+import matplotlib
+import numpy as np
+import pandas as pd
 import streamlit as st
 import torch
-import torch.nn.functional as F
-import numpy as np
-import matplotlib.pyplot as plt
-import matplotlib.cm as cm
 from PIL import Image
-from pathlib import Path
-import sys
 
 sys.path.append(str(Path(__file__).parent.parent))
 
-from src.config import DEVICE, SAVED_MODELS_DIR, CLASS_NAMES, IMAGE_SIZE, IMAGENET_MEAN, IMAGENET_STD
+from src.comparison import comparison_rows, load_results
+from src.config import (DEVICE, FIGURES_DIR, IMAGE_SIZE, MODEL_DISPLAY_NAMES, PREDICTION_THRESHOLD,
+                        SAVED_MODELS_DIR, TEST_DIR)
+from src.dataset import get_val_transforms
+from src.degradations import DEGRADATIONS
+from src.face_crop import detect_and_crop_face
+from src.gradcam import GradCAM, get_target_layer
 from src.train import get_model
-from src.predict import get_inference_transforms
 from src.utils.helpers import load_checkpoint
 
+GRADCAM_MODELS = ('efficientnet', 'efficientnet_robust')
+DATASET_IMAGE_SIZE = 256  # the dataset's faces are 256 px; degradations are applied at this size, as in the test
+SAMPLES_PER_CLASS = 4
+DEGRADATION_LABELS = {'jpeg': 'JPEG compression (quality)', 'blur': 'Blur (sigma, pixels)',
+                      'noise': 'Noise (std, 0-1 scale)', 'downscale': 'Downscale (factor)'}
+MODEL_SUMMARIES = {
+    'efficientnet': 'Specialist. An ImageNet CNN with every layer retrained on 100,000 faces.',
+    'efficientnet_robust': 'Same specialist, but half its training images were compressed, blurred, '
+                           'noised or downscaled, so it learns clues that survive damage.',
+    'clip': 'Generalist. A frozen CLIP model (400M image-text pairs) with one small trained layer on top.',
+}
 
-# Page configuration
-st.set_page_config(
-    page_title="Deepfake Detector",
-    page_icon="🔍",
-    layout="wide",
-)
+
+def available_models(models_dir):
+    """Model names, in display order, whose trained checkpoint exists."""
+    return [name for name in MODEL_DISPLAY_NAMES if (Path(models_dir) / f'{name}_best.pth').exists()]
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner='Loading models...')
 def load_model(model_name):
-    """Load and cache the trained model."""
-    model = get_model(model_name)
-    model = model.to(DEVICE)
-    checkpoint_path = SAVED_MODELS_DIR / f"{model_name}_best.pth"
-    if checkpoint_path.exists():
-        load_checkpoint(model, checkpoint_path, device=DEVICE)
-        model.eval()
-        return model
-        return None
+    model = get_model(model_name).to(DEVICE)
+    load_checkpoint(model, SAVED_MODELS_DIR / f'{model_name}_best.pth', device=DEVICE)
+    return model.eval()
 
 
-# ── Grad-CAM ──────────────────────────────────────────────────────────────────
-class GradCAM:
-    """Lightweight Grad-CAM that runs inline inside Streamlit."""
-
-    def __init__(self, model):
-        self.model       = model
-        self.gradients   = None
-        self.activations = None
-        # Hook onto the last feature block of EfficientNet-B0
-        target_layer = model.backbone.features[-1]
-        target_layer.register_forward_hook(self._save_activation)
-        target_layer.register_full_backward_hook(self._save_gradient)
-
-    def _save_activation(self, module, inp, out):
-        self.activations = out.detach()
-
-    def _save_gradient(self, module, grad_in, grad_out):
-        self.gradients = grad_out[0].detach()
-
-    def generate(self, input_tensor, target_class):
-        """Return a (H, W) heatmap normalised to [0, 1]."""
-        self.model.zero_grad()
-        output = self.model(input_tensor)
-        output[0, target_class].backward()
-
-        weights = self.gradients[0].mean(dim=(1, 2))                          # (C,)
-        cam     = (weights[:, None, None] * self.activations[0]).sum(0)       # (H, W)
-        cam     = F.relu(cam)
-        cam    -= cam.min()
-        if cam.max() > 0:
-            cam /= cam.max()
-
-        cam = F.interpolate(
-            cam.unsqueeze(0).unsqueeze(0),
-            size=(IMAGE_SIZE, IMAGE_SIZE),
-            mode='bilinear', align_corners=False
-        ).squeeze().cpu().numpy()
-        return cam
+@st.cache_data
+def load_comparison():
+    return load_results()
 
 
-def make_gradcam_figure(original_pil, heatmap, pred_class, confidence):
-    """Three-panel figure: Original | Heatmap | Overlay."""
-    img_arr = np.array(original_pil.resize((IMAGE_SIZE, IMAGE_SIZE))) / 255.0
+@st.cache_data
+def sample_test_images():
+    """A fixed set of test faces (label, path), so the demo works without uploads."""
+    samples = []
+    for label in ['real', 'fake']:
+        folder = TEST_DIR / label
+        if folder.exists():
+            paths = sorted(folder.iterdir())
+            samples += [(label, path) for path in random.Random(42).sample(paths, SAMPLES_PER_CLASS)]
+    return samples
 
-    fig, axes = plt.subplots(1, 3, figsize=(12, 4))
-    fig.patch.set_facecolor('#0e1117')       # match Streamlit dark background
-    label_color = '#00c853' if pred_class == 'real' else '#ff5252'
 
-    # Panel 0 – original
-    axes[0].imshow(img_arr)
-    axes[0].set_title('Original Image', color='white', fontsize=11)
-    axes[0].axis('off')
+def to_tensor(image):
+    return get_val_transforms()(image).unsqueeze(0).to(DEVICE)
 
-    # Panel 1 – heatmap
-    axes[1].imshow(heatmap, cmap='jet', vmin=0, vmax=1)
-    axes[1].set_title('Grad-CAM Heatmap', color='white', fontsize=11)
-    axes[1].axis('off')
 
-    # Panel 2 – overlay
-    heatmap_rgb = cm.jet(heatmap)[:, :, :3]
-    overlay = np.clip(0.6 * img_arr + 0.4 * heatmap_rgb, 0, 1)
-    axes[2].imshow(overlay)
-    axes[2].set_title(
-        f'Overlay\n{pred_class.upper()} ({confidence:.1%})',
-        color=label_color, fontsize=11, fontweight='bold'
-    )
-    axes[2].axis('off')
+def fake_probability(model, image):
+    with torch.no_grad():
+        return torch.softmax(model(to_tensor(image)), dim=1)[0, 0].item()  # index 0 = fake
 
-    plt.tight_layout(pad=0.5)
-    return fig
+
+def gradcam_overlay(model, model_name, image):
+    gradcam = GradCAM(model, get_target_layer(model, model_name))
+    try:
+        heatmap = gradcam.generate(to_tensor(image))
+    finally:
+        gradcam.remove_hooks()
+    colored = matplotlib.colormaps['jet'](heatmap)[..., :3]
+    base = np.asarray(image.resize((IMAGE_SIZE, IMAGE_SIZE)), dtype=np.float32) / 255.0
+    blended = (0.55 * base + 0.45 * colored).clip(0, 1)
+    return Image.fromarray((blended * 255).astype(np.uint8))
+
+
+def choose_image():
+    """Image from the test-set samples or an upload, face-cropped and resized to the dataset's 256 px."""
+    samples = sample_test_images()
+    sources = (['Test-set sample'] if samples else []) + ['Upload a photo']
+    source = st.segmented_control('Image source', sources, default=sources[0], key='source') or sources[0]
+    true_label = None
+    if source == 'Test-set sample':
+        index = st.selectbox('Sample', range(len(samples)),
+                             format_func=lambda i: f'{samples[i][0].title()} face #{i % SAMPLES_PER_CLASS + 1}')
+        true_label, path = samples[index]
+        image = Image.open(path)
+    else:
+        upload = st.file_uploader('Face photo', type=['jpg', 'jpeg', 'png', 'webp'])
+        if upload is None:
+            st.info('Upload a photo with one clearly visible face.')
+            return None, None
+        image = Image.open(upload)
+
+    if st.toggle('Crop to the face first', value=True,
+                 help='The models were trained on tightly cropped faces, like the test-set samples.'):
+        image, found = detect_and_crop_face(image)
+        if not found:
+            st.warning('No face found: the whole image is used, so the answers may not be meaningful.')
+    return image.convert('RGB').resize((DATASET_IMAGE_SIZE, DATASET_IMAGE_SIZE)), true_label
+
+
+def show_verdicts(image, models, metrics_by_model):
+    columns = st.columns(len(models))
+    for column, name in zip(columns, models):
+        probability = fake_probability(load_model(name), image)
+        is_fake = probability >= PREDICTION_THRESHOLD
+        with column.container(border=True):
+            st.markdown(f'**{MODEL_DISPLAY_NAMES[name]}**')
+            st.badge('FAKE' if is_fake else 'REAL', color='red' if is_fake else 'green')
+            st.progress(probability, text=f'Fake probability: {probability * 100:.1f}%')
+            if name in metrics_by_model:
+                st.caption(f"Test accuracy {metrics_by_model[name]['metrics']['accuracy'] * 100:.2f}%")
+
+
+def show_gradcam(image, models):
+    gradcam_models = [name for name in models if name in GRADCAM_MODELS]
+    if not gradcam_models:
+        return
+    columns = st.columns(len(gradcam_models) + 1)
+    columns[0].image(image.resize((IMAGE_SIZE, IMAGE_SIZE)), caption='Model input', width='stretch')
+    for column, name in zip(columns[1:], gradcam_models):
+        column.image(gradcam_overlay(load_model(name), name, image),
+                     caption=f'{MODEL_DISPLAY_NAMES[name]}: where it looked', width='stretch')
+    st.caption('Grad-CAM: red areas pushed the model most towards its answer. '
+               'CLIP is a vision transformer, so this method does not apply to it.')
+
+
+def show_detect_tab(models, results):
+    left, right = st.columns([1, 2], gap='large')
+    with left:
+        image, true_label = choose_image()
+        if image is not None:
+            st.image(image, caption=f'True label: {true_label}' if true_label else 'Your photo (face crop)',
+                     width='stretch')
+    with right:
+        if image is None:
+            return None
+        st.subheader('What each model says')
+        show_verdicts(image, models, results)
+        if st.toggle('Show Grad-CAM heatmaps', value=True):
+            show_gradcam(image, models)
+    return image
+
+
+def show_robustness_lab(image, models, results):
+    if image is None:
+        st.info('Choose an image in the Detect tab first.')
+        return
+    st.markdown('Damage the image the way messaging apps and cameras do, and watch each model\'s answer. '
+                'The levels are the ones used in the full robustness test on 20,000 images.')
+    controls, preview = st.columns([1, 2], gap='large')
+    with controls:
+        kind = st.radio('Damage', list(DEGRADATIONS), format_func=DEGRADATION_LABELS.get)
+        function, levels, _ = DEGRADATIONS[kind]
+        level = st.select_slider('Level', options=['none'] + levels, value=levels[1])
+    damaged = image if level == 'none' else partial(function, level)(image)
+    with preview:
+        before, after = st.columns(2)
+        before.image(image, caption='Original', width='stretch')
+        after.image(damaged, caption=f'{DEGRADATION_LABELS[kind]}: {level}', width='stretch')
+    show_verdicts(damaged, models, results)
+    with st.expander('Grad-CAM on the damaged image'):
+        show_gradcam(damaged, models)
+
+
+def show_compare_tab(results):
+    if not results:
+        st.warning('No test results found in reports/metrics/. Run src/evaluate.py first.')
+        return
+    st.subheader('Side by side')
+    st.dataframe(pd.DataFrame(comparison_rows(results)), hide_index=True, width='stretch')
+    st.caption('All numbers are read from reports/metrics/ (20,000 test images, GTX 1660 SUPER).')
+    for title, file_name, caption in [
+        ('Robustness to damage', 'robustness.png',
+         'Accuracy on the full test set as each kind of damage gets stronger.'),
+        ('Why blur breaks the specialist', 'frequency_spectrum.png',
+         'Fakes carry less fine detail than real faces; a 1 px blur removes most of that difference.'),
+    ]:
+        if (FIGURES_DIR / file_name).exists():
+            st.subheader(title)
+            st.image(str(FIGURES_DIR / file_name), caption=caption, width='stretch')
+
+
+def show_about_tab():
+    st.subheader('Pipeline')
+    st.markdown('**Photo → face crop (YuNet) → resize to 224 × 224 → model → probability that the face is fake**  \n'
+                'A face counts as fake when that probability is 50% or more.')
+    st.subheader('The three models')
+    for column, (name, summary) in zip(st.columns(3), MODEL_SUMMARIES.items()):
+        with column.container(border=True):
+            st.markdown(f'**{MODEL_DISPLAY_NAMES[name]}**')
+            st.write(summary)
+    st.subheader('Data')
+    st.markdown('Kaggle "140k Real and Fake Faces": 70,000 real faces from FFHQ (Flickr) and 70,000 faces made by '
+                'StyleGAN. Split 100,000 train / 20,000 validation / 20,000 test, half real and half fake.')
+    st.subheader('Limits')
+    st.markdown('- All fakes come from one generator (StyleGAN); other generators were not tested.\n'
+                '- The models judge single, cropped face images, not videos or face swaps.\n'
+                '- A high score on this benchmark does not mean the same score on images from the internet.')
 
 
 def main():
-    # ── Header ──────────────────────────────────────────────────────────────
-    st.title("🔍 Deepfake Image Detector")
-    st.markdown(
-        "Upload a face image to determine if it's **Real** or **AI-Generated (Fake)**. "
-        "Grad-CAM heatmap shows **where** the model looks to make its decision."
-    )
-    st.markdown("---")
+    st.set_page_config(page_title='Deepfake Face Detector', page_icon='🔍', layout='wide')
+    st.title('Deepfake face detector')
+    st.caption('Real (FFHQ photos) vs fake (StyleGAN) faces · three models compared · '
+               'Dostar Ahmad, MSAI_110 · extends the Deep Learning course project')
 
-    # ── Sidebar ─────────────────────────────────────────────────────────────
-    st.sidebar.header("⚙️ Settings")
-    model_name   = 'efficientnet'
-    show_gradcam = st.sidebar.checkbox("Show Grad-CAM Explanation", value=True)
-    st.sidebar.markdown("**Model:** EfficientNet-B0")
-    
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("### 📊 Model Performance")
-    st.sidebar.markdown("""
-| Metric    | Score   |
-|-----------|---------|
-| Accuracy  | 98.12%  |
-| Precision | 96.52%  |
-| Recall    | 99.85%  |
-| F1-Score  | 98.16%  |
-| ROC-AUC   | 99.95%  |
-""")
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("### ℹ️ About")
-    st.sidebar.markdown(
-        "Uses **EfficientNet-B0** with transfer learning "
-        "trained on 140k real & fake face images."
-    )
+    models = available_models(SAVED_MODELS_DIR)
+    if not models:
+        st.error('No trained models found in saved_models/. Train them first (see README).')
+        st.stop()
+    missing = [MODEL_DISPLAY_NAMES[name] for name in MODEL_DISPLAY_NAMES if name not in models]
+    if missing:
+        st.warning(f"Not available (checkpoint missing): {', '.join(missing)}")
+    results = load_comparison()
 
-    # ── Load model ──────────────────────────────────────────────────────────
-    model = load_model(model_name)
-    if model is None:
-        st.error("❌ Trained model not found. Please train it first:")
-        st.code("python src/train.py --model efficientnet --epochs 10")
-        return
-
-    # ── File upload ─────────────────────────────────────────────────────────
-    col1, col2 = st.columns([1, 1])
-    
-    with col1:
-        st.subheader("📁 Upload Image")
-        uploaded_file = st.file_uploader(
-            "Choose a face image…",
-            type=['jpg', 'jpeg', 'png', 'webp'],
-            help="Upload a face image to check if it is real or fake."
-        )
-        if uploaded_file:
-            image = Image.open(uploaded_file).convert('RGB')
-            st.image(image, caption="Uploaded Image", use_container_width=True)
-    
-    # ── Prediction ───────────────────────────────────────────────────────────
-    with col2:
-        st.subheader("🧠 Prediction")
-
-        if uploaded_file:
-            transform    = get_inference_transforms()
-            input_tensor = transform(image).unsqueeze(0).to(DEVICE)
-            
-            with torch.no_grad():
-                outputs       = model(input_tensor)
-                probabilities = torch.softmax(outputs, dim=1)
-                _, predicted  = probabilities.max(1)
-
-            pred_class = CLASS_NAMES[predicted.item()]
-            fake_prob  = probabilities[0][0].item()   # index 0 = fake
-            real_prob  = probabilities[0][1].item()   # index 1 = real
-            conf       = max(fake_prob, real_prob)
-
-            # Result banner
-            if pred_class == 'real':
-                st.success(f"✅ **REAL IMAGE**  —  Confidence: {conf:.1%}")
-            else:
-                st.error(f"⚠️ **FAKE / AI-GENERATED**  —  Confidence: {conf:.1%}")
-
-            st.markdown("---")
-            st.markdown("**Probability Distribution:**")
-            
-            col_a, col_b = st.columns(2)
-            col_a.metric("✅ Real", f"{real_prob:.1%}")
-            col_b.metric("⚠️ Fake", f"{fake_prob:.1%}")
-
-            st.progress(real_prob, text=f"Real: {real_prob:.1%}")
-            st.progress(fake_prob, text=f"Fake: {fake_prob:.1%}")
-
-        else:
-            st.info("👆 Upload an image on the left to get started.")
-
-    # ── Grad-CAM section ─────────────────────────────────────────────────────
-    if uploaded_file and show_gradcam:
-        st.markdown("---")
-        st.subheader("🔥 Grad-CAM Explanation — Where is the model looking?")
-        st.markdown(
-            "The heatmap highlights regions the model focused on most. "
-            "**Red / yellow = high attention**, blue = low attention."
-        )
-
-        with st.spinner("Generating Grad-CAM heatmap…"):
-            grad_cam  = GradCAM(model)
-            input_g   = transform(image).unsqueeze(0).to(DEVICE)
-            pred_idx  = predicted.item()
-
-            heatmap = grad_cam.generate(input_g, target_class=pred_idx)
-
-            fig = make_gradcam_figure(
-                original_pil=image,
-                heatmap=heatmap,
-                pred_class=pred_class,
-                confidence=conf,
-            )
-
-            buf = io.BytesIO()
-            fig.savefig(buf, format='png', dpi=150,
-                        bbox_inches='tight', facecolor=fig.get_facecolor())
-            buf.seek(0)
-            plt.close(fig)
-
-            st.image(buf, use_container_width=True,
-                     caption="Left: Original  |  Middle: Grad-CAM Heatmap  |  Right: Overlay")
-
-        if pred_class == 'fake':
-            st.info(
-                "🔎 **Fake detected:** Model is focusing on regions that often contain "
-                "GAN / diffusion artifacts — face boundaries, eye reflections, or skin "
-                "texture inconsistencies."
-            )
-        else:
-            st.info(
-                "🔎 **Real detected:** Model shows diffuse, natural attention across "
-                "the face — no concentrated artifact regions found."
-            )
-
-    # ── Footer ───────────────────────────────────────────────────────────────
-    st.markdown("---")
-    st.markdown(
-        "<div style='text-align:center; color:gray; font-size:13px;'>"
-        "Deepfake Detector &nbsp;|&nbsp; Deep Learning Project &nbsp;|&nbsp; MSAI Program"
-        "</div>",
-        unsafe_allow_html=True,
-    )
+    detect_tab, lab_tab, compare_tab, about_tab = st.tabs(
+        ['Detect', 'Robustness lab', 'Compare models', 'How it works'])
+    with detect_tab:
+        image = show_detect_tab(models, results)
+    with lab_tab:
+        show_robustness_lab(image, models, results)
+    with compare_tab:
+        show_compare_tab(results)
+    with about_tab:
+        show_about_tab()
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()
