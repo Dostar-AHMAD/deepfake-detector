@@ -11,6 +11,8 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 from PIL import Image
 
+from src.config import MODEL_COLORS as CONFIG_MODEL_COLORS
+
 SLIDE_WIDTH, SLIDE_HEIGHT = 13.333, 7.5
 MARGIN = 0.6
 CONTENT_TOP = 1.75
@@ -24,8 +26,7 @@ WHITE = 'FFFFFF'
 FAKE = 'C8553D'      # red-orange: fake, warnings
 REAL = '2A9D8F'      # teal: real, good outcomes
 HIGHLIGHT = 'E9C46A'
-# Same colours as the notebook's matplotlib figures, so a model looks the same everywhere.
-MODEL_COLORS = {'efficientnet': '1F77B4', 'efficientnet_robust': 'FF7F0E', 'clip': '2CA02C'}
+MODEL_COLORS = {name: color.lstrip('#') for name, color in CONFIG_MODEL_COLORS.items()}  # python-pptx wants hex without '#'
 
 
 def rgb(hex_color):

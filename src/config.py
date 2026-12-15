@@ -53,6 +53,8 @@ MODEL_DISPLAY_NAMES = {
     'efficientnet_robust': 'EfficientNet-B0 (robust)',
     'clip': 'CLIP linear probe',
 }
+# One colour per model in every figure, slide and chart
+MODEL_COLORS = {'efficientnet': '#1F77B4', 'efficientnet_robust': '#FF7F0E', 'clip': '#2CA02C'}
 
 # =============================================================================
 # TRAINING CONFIGURATION

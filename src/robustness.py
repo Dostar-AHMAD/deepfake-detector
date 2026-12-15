@@ -26,7 +26,7 @@ import sys
 sys.path.append(str(Path(__file__).parent.parent))
 
 from src.config import (DEVICE, TEST_DIR, SAVED_MODELS_DIR, FIGURES_DIR, METRICS_DIR, NUM_WORKERS, PIN_MEMORY,
-                        MODEL_DISPLAY_NAMES)
+                        MODEL_COLORS, MODEL_DISPLAY_NAMES)
 from src.dataset import get_val_transforms
 from src.degradations import DEGRADATIONS
 from src.train import get_model
@@ -75,9 +75,11 @@ def run_robustness(model_names):
 def plot_robustness(results, save_path):
     fig, axes = plt.subplots(1, len(DEGRADATIONS), figsize=(5 * len(DEGRADATIONS), 4.5), sharey=True)
     for axis, (name, (_, levels, x_label)) in zip(axes, DEGRADATIONS.items()):
-        for model_name, model_results in results.items():
+        for model_name in [name for name in MODEL_DISPLAY_NAMES if name in results]:
+            model_results = results[model_name]
             accuracies = [model_results['clean']['accuracy']] + [r['accuracy'] for r in model_results[name]]
-            axis.plot(range(len(accuracies)), accuracies, marker='o', label=MODEL_DISPLAY_NAMES[model_name])
+            axis.plot(range(len(accuracies)), accuracies, marker='o', color=MODEL_COLORS[model_name],
+                      label=MODEL_DISPLAY_NAMES[model_name])
         axis.set_xticks(range(len(levels) + 1), ['none'] + [str(level) for level in levels])
         axis.set_xlabel(x_label)
         axis.set_title(name.upper())
