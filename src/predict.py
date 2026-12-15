@@ -125,7 +125,7 @@ def main():
     parser.add_argument('--folder', type=str, default=None,
                         help='Path to folder of images')
     parser.add_argument('--model', type=str, default='efficientnet',
-                        choices=['efficientnet', 'clip'],
+                        choices=['efficientnet', 'efficientnet_robust', 'clip'],
                         help='Model to use for prediction')
     parser.add_argument('--checkpoint', type=str, default=None,
                         help='Path to model checkpoint')

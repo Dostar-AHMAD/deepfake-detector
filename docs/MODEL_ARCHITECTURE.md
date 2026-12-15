@@ -66,7 +66,7 @@ EfficientNet-B7 : largest (best accuracy, slowest)
 | **EfficientNet-B0** | **5.3M** | **77.1%** | **Fast** ✅ |
 | EfficientNet-B7 | 66M | 84.4% | Very Slow |
 
-EfficientNet-B0 gives the **best accuracy per parameter** — perfect for our MacBook training setup.
+EfficientNet-B0 gives the **best accuracy per parameter** — perfect for training on a single consumer GPU (our run used a GTX 1660 SUPER).
 
 ---
 
@@ -460,7 +460,7 @@ features[0] Stem     ▏                                      0.02%
 Training from scratch needs:         Transfer Learning needs:
   - Millions of images                 - Thousands of images ✅
   - Weeks of training                  - Hours of training ✅
-  - Expensive GPUs                     - MacBook works fine ✅
+  - Expensive GPUs                     - One consumer GPU works fine ✅
   - Risk of poor generalization        - Starts with strong features ✅
 ```
 
@@ -621,10 +621,10 @@ After Phase 2:
 
 ```
 ❌ NOT this:
-  50,000 images → augmentation → 100,000 images saved on disk
+  100,000 images → augmentation → 200,000 images saved on disk
 
 ✅ THIS:
-  50,000 images on disk (never changes)
+  100,000 training images on disk (never changes)
        ↓
   Each batch load during training:
   Random transform applied in RAM (on-the-fly)
@@ -643,7 +643,7 @@ Applied **only during training** — never on validation or test:
 | `RandomHorizontalFlip` | 50% | Mirror left-right |
 | `RandomRotation(±15°)` | Always | Slight tilt |
 | `ColorJitter(0.4, 0.4, 0.4, 0.1)` | Always | Brightness, contrast, saturation, hue |
-| `RandomCrop(224)` | Always | Resize to 256, random crop to 224 |
+| `RandomResizedCrop(224, scale=(0.85, 1.0))` | Always | Random crop of 85-100% of the image, resized to 224 |
 | `RandomGrayscale` | 5% | Convert to grayscale |
 | `RandomErasing` | 10% | Random rectangular occlusion |
 | `GaussianBlur` | 10% | Slight blur |
@@ -660,7 +660,7 @@ With augmentation (10 epochs):
   Model sees each image 10 times (different version each time)
   → Learns robust features → Better generalization
   
-Effectively: 50,000 images × 10 epochs = 500,000 unique variations
+Effectively: 100,000 images × 10 epochs = 1,000,000 unique variations
 ```
 
 ---
@@ -672,7 +672,7 @@ Effectively: 50,000 images × 10 epochs = 500,000 unique variations
 | Parameter | Value | Reason |
 |-----------|-------|--------|
 | Input Size | 224 × 224 | EfficientNet-B0 standard |
-| Batch Size | 32 | Fits in MPS/CPU memory |
+| Batch Size | 32 | Fits in GPU memory (CUDA, or Apple MPS / CPU as fallback) |
 | Total Epochs | 10 | Sufficient with transfer learning |
 | Phase 1 Epochs | 3 | Enough to train classifier |
 | Phase 2 Epochs | 7 | Fine-tune backbone |
@@ -727,31 +727,33 @@ Helps escape local minima early, fine-grained at end
 
 | Phase | Epochs | LR | Layers Trained | Best Val Acc |
 |-------|--------|-----|----------------|-------------|
-| Phase 1 | 1 – 3 | 1e-3 | Classifier only (656K params) | ~87% |
-| Phase 2 | 4 – 10 | 1e-4 | ALL (4.66M params) | **97.98%** |
+| Phase 1 | 1 – 3 | 1e-3 | Classifier only (656K params) | 84.20% |
+| Phase 2 | 4 – 10 | 1e-4 | ALL (4.66M params) | **99.94%** |
 
 ### Checkpoint History
 
 | Checkpoint | Epoch | Val Accuracy | Val Loss |
 |------------|-------|-------------|----------|
-| efficientnet_epoch_2.pth | 2 | 79.53% | 0.4992 |
-| efficientnet_epoch_4.pth | 4 | 96.04% | 0.2662 |
-| efficientnet_epoch_6.pth | 6 | 93.58% | 0.3098 |
-| **efficientnet_best.pth** ⭐ | **8** | **97.98%** | **0.2317** |
-| efficientnet_epoch_10.pth | 10 | 91.94% | 0.3450 |
+| efficientnet_epoch_2.pth | 2 | 81.58% | 0.477 |
+| efficientnet_epoch_4.pth | 4 | 99.37% | 0.212 |
+| efficientnet_epoch_6.pth | 6 | 99.71% | 0.205 |
+| efficientnet_epoch_8.pth | 8 | 99.90% | 0.201 |
+| **efficientnet_best.pth** ⭐ (= epoch 10) | **10** | **99.94%** | **0.200** |
 
-> **Note:** Epochs 9–10 show slight overfitting (val acc drops from 97.98% to 91.94%).  
-> This is why we always use `efficientnet_best.pth` (Epoch 8) for inference — not the final epoch.
+> **Note:** Validation accuracy kept improving to the last epoch, so the best checkpoint is epoch 10.  
+> We still load `efficientnet_best.pth` (chosen by validation accuracy) for inference, not simply the last epoch.
+>
+> The project also has a CLIP linear probe and a robust EfficientNet variant; see `reports/RESULTS.md`.
 
 ### Test Set Results
 
 | Metric | Score | Meaning |
 |--------|-------|---------|
-| **Accuracy** | **98.12%** | 19,625 / 20,000 correct |
-| **Precision** | **96.52%** | When model says FAKE, it's right 96.52% of the time |
-| **Recall** | **99.85%** | Model catches 99.85% of ALL fake images |
-| **F1-Score** | **98.16%** | Balanced precision-recall score |
-| **ROC-AUC** | **99.95%** | Near-perfect class separation |
+| **Accuracy** | **99.935%** | 19,987 / 20,000 correct |
+| **Precision** | **99.97%** | When model says FAKE, it's right 99.97% of the time (fake is the positive class) |
+| **Recall** | **99.90%** | Model catches 99.90% of ALL fake images |
+| **F1-Score** | **99.93%** | Balanced precision-recall score |
+| **ROC-AUC** | **0.999999** | Near-perfect class separation |
 
 ### Confusion Matrix
 
@@ -759,14 +761,14 @@ Helps escape local minima early, fine-grained at end
                     PREDICTED
                   Fake   │   Real
                ──────────┼──────────
-  Actual Fake │   9,985  │    15    │  ← Only 15 fakes missed!
-  Actual Real │     360  │  9,640   │
+  Actual Fake │   9,990  │    10    │  ← Only 10 fakes missed!
+  Actual Real │       3  │  9,997   │
                ──────────┴──────────
 
-TP = 9,985  (Fake correctly identified)
-FN =    15  (Fake wrongly called Real — only 0.15%!)
-FP =   360  (Real wrongly called Fake)
-TN = 9,640  (Real correctly identified)
+TP = 9,990  (Fake correctly identified)
+FN =    10  (Fake wrongly called Real — only 0.10%!)
+FP =     3  (Real wrongly called Fake)
+TN = 9,997  (Real correctly identified)
 ```
 
 ---
@@ -795,10 +797,10 @@ TN = 9,640  (Real correctly identified)
 │  FEATURE VECTOR  : 1280-dim (after Global Avg Pool)          │
 │  CLASSIFIER HEAD : 1280 → 512 → 2                            │
 ├──────────────────────────────────────────────────────────────┤
-│  BEST CHECKPOINT : Epoch 8  (Val Acc: 97.98%)               │
-│  TEST ACCURACY   : 98.12%                                    │
-│  TEST RECALL     : 99.85%  (catches 9,985 / 10,000 fakes)   │
-│  TEST ROC-AUC    : 99.95%                                    │
+│  BEST CHECKPOINT : Epoch 10 (Val Acc: 99.94%)               │
+│  TEST ACCURACY   : 99.935%                                   │
+│  TEST RECALL     : 99.90%  (catches 9,990 / 10,000 fakes)   │
+│  TEST ROC-AUC    : 0.999999                                  │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -814,7 +816,7 @@ TN = 9,640  (Real correctly identified)
 | `src/dataset.py` | Augmentation pipeline |
 | `src/evaluate.py` | Metrics computation |
 | `src/gradcam.py` | Grad-CAM explainability |
-| `saved_models/efficientnet_best.pth` | Best trained weights (Epoch 8) |
+| `saved_models/efficientnet_best.pth` | Best trained weights (Epoch 10) |
 | `experiments/efficientnet/training_history.json` | Full 10-epoch history |
 | `reports/metrics/efficientnet_metrics.json` | Test set results |
 

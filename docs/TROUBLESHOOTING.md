@@ -149,7 +149,7 @@ Virtual environment not activated when installing.
 
 1. Always check prompt shows `(venv)`:
 ```
-(venv) macbookpro@Mac ... %
+(venv) C:\...\deepfake-detector>   (Windows)   or   (venv) user@host ... %   (macOS/Linux)
   ↑
 This should be visible
 ```
@@ -192,14 +192,20 @@ pip install --no-cache-dir -r requirements.txt
 
 ---
 
-### Problem: PyTorch installation issues on Mac
+### Problem: PyTorch installation issues
 
-**For MacBook Pro 2018 (Intel):**
+**For Windows with an NVIDIA GPU (the main setup, CUDA 12.6):**
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+```
+
+**For Intel Macs:**
 ```bash
 pip install torch torchvision torchaudio
 ```
 
-**For newer Macs (Apple Silicon M1/M2/M3):**
+**For Apple Silicon Macs (M1/M2/M3, optional fallback):**
 ```bash
 pip install torch torchvision torchaudio
 # MPS (Metal Performance Shaders) is supported automatically
@@ -208,6 +214,7 @@ pip install torch torchvision torchaudio
 **Verify PyTorch installation:**
 ```bash
 python -c "import torch; print(f'PyTorch: {torch.__version__}')"
+python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')"
 python -c "import torch; print(f'MPS available: {torch.backends.mps.is_available()}')"
 ```
 
@@ -275,13 +282,16 @@ The 140k dataset needs ~5GB (2GB zip + extracted).
 
 ## 6. Training Issues
 
-### Problem: CUDA not available (expected on MacBook)
+### Problem: CUDA not available
 
-**This is NORMAL for MacBook Pro 2018!**
+**On a Mac this is NORMAL.** On Windows with an NVIDIA GPU it is not: you probably installed the CPU-only PyTorch. Reinstall with:
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+```
 
 ```python
 import torch
-print(torch.cuda.is_available())  # False - this is expected
+print(torch.cuda.is_available())  # False is expected on a Mac, True on an NVIDIA GPU setup
 ```
 
 **For Intel Macs:** Training will use CPU (slower but works)
@@ -313,7 +323,7 @@ IMAGE_SIZE = 160  # instead of 224
 
 ### Problem: Training is very slow
 
-**Expected on MacBook Pro 2018 without GPU.**
+**Expected on a CPU-only machine (for example an Intel MacBook).** The main run (NVIDIA GTX 1660 SUPER) took 65.3 minutes for 10 epochs.
 
 **Tips:**
 - Use smaller dataset subset first (1k-5k images)
@@ -335,11 +345,17 @@ These are all the issues found during QA and how they were fixed.
 URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]>
 ```
 
-**Fix Applied in `src/config.py`:**
-```python
-import ssl
-ssl._create_default_https_context = ssl._create_unverified_context
+**Safe fix:** update the certificate bundle:
+```bash
+pip install --upgrade certifi
 ```
+
+Or skip the download: get the dataset zip manually from Kaggle and run:
+```bash
+python src/download_data.py --zip path/to/archive.zip
+```
+
+Do not turn off SSL certificate checking; it is unsafe and this project does not do it.
 
 ---
 
@@ -416,10 +432,10 @@ checkpoint = torch.load(filepath, map_location=device, weights_only=False)
 
 | Parameter | Before | After | Reason |
 |-----------|--------|-------|--------|
-| `BATCH_SIZE` | 16 | 32 | MPS handles 32 well, 2x faster |
+| `BATCH_SIZE` | 16 | 32 | 32 fits a 6 GB GPU (and MPS), 2x faster |
 | `LEARNING_RATE` | 1e-4 | 1e-3 | Higher LR safe when backbone frozen |
 | `FINE_TUNE_LR` | 1e-5 | 1e-4 | Better fine-tuning convergence |
-| `NUM_WORKERS` | 2 | 4 | MacBook has enough cores |
+| `NUM_WORKERS` | 2 | 4 | Enough CPU cores to keep the GPU fed |
 
 ---
 
@@ -468,7 +484,7 @@ if epoch % 2 == 0:
 
 ## 8. Common Training Errors
 
-### Error: RuntimeError: MPS backend out of memory
+### Error: RuntimeError: CUDA / MPS backend out of memory
 
 **Fix:**
 ```python
@@ -531,7 +547,7 @@ When something goes wrong, check these in order:
 ## QA Checklist (All Passed)
 
 ```
-[OK] src/config.py         - SSL fix, optimized hyperparameters
+[OK] src/config.py         - Optimized hyperparameters
 [OK] src/dataset.py        - Correct augmentation, ImageNet normalization
 [OK] src/train.py          - Label smoothing, grad clipping, dual checkpoints
 [OK] src/evaluate.py       - Correct class index (fake=0, real=1)

@@ -1661,7 +1661,7 @@ Why two stages?
 FOR DEEPFAKE DETECTION:
 ✓ Dataset: 140k images → TRANSFER LEARNING
 ✓ Task: Face images → Related to ImageNet faces
-✓ Resources: MacBook Pro → TRANSFER LEARNING
+✓ Resources: one consumer GPU (GTX 1660 SUPER) → TRANSFER LEARNING
 ✓ Goal: Good generalization → TRANSFER LEARNING
 
 VERDICT: Transfer learning is ideal for our project!
@@ -1825,7 +1825,7 @@ EfficientNet-B0 advantages:
 ├── Only ~5.3M parameters (small!)
 ├── Fast inference
 ├── Best accuracy/compute trade-off
-├── Works well on MacBook (MPS/CPU)
+├── Works well on a single consumer GPU (also runs on Apple MPS/CPU)
 └── Great for transfer learning
 
 Stats:
@@ -1833,7 +1833,7 @@ Model           Parameters    Top-1 Accuracy (ImageNet)
 EfficientNet-B0  5.3M         77.1%  ← excellent accuracy with few params!
 
 EfficientNet-B0 is the sweet spot:
-├── Small enough to train on MacBook
+├── Small enough to train on one consumer GPU
 ├── Accurate enough for real-world use
 ├── Fast enough for web app inference
 └── RECOMMENDED for this project
@@ -2233,13 +2233,17 @@ cd deepfake-detector
 python3 -m venv venv
 
 # Step 3: Activate virtual environment
-source venv/bin/activate
+source venv/bin/activate          # macOS/Linux
+venv\Scripts\activate             # Windows
 
 # Step 4: Upgrade pip
 pip install --upgrade pip
 
 # Step 5: Install requirements
+# Windows/NVIDIA GPU (CUDA 12.6): install PyTorch first
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 pip install -r requirements.txt
+# (On a Mac, plain `pip install -r requirements.txt` is enough; Apple MPS is used as a fallback)
 
 # Step 6: Verify installation
 python -c "import torch; print(f'PyTorch: {torch.__version__}')"
@@ -2258,7 +2262,7 @@ For our project:
 
 Dataset: Kaggle "140k Real and Fake Faces"
 ├── Already cropped face images
-├── Easy to download
+├── Easy to download (python src/download_data.py, or --zip path/to/archive.zip)
 ├── Good quality
 ├── 70k real + 70k fake
 
@@ -2314,7 +2318,7 @@ data/
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                                                                 │
-│   TRAINING SET (70%)                                            │
+│   TRAINING SET (100,000 images = 71.4% of 140k)                 │
 │   ┌─────────────────────────────────────────────────────────┐   │
 │   │ Model LEARNS from this data                             │   │
 │   │ Sees these images during training                       │   │
@@ -2329,7 +2333,7 @@ data/
 │   │ Model does NOT learn from this                          │   │
 │   └─────────────────────────────────────────────────────────┘   │
 │                                                                 │
-│   TEST SET (15%)                                                │
+│   TEST SET (20,000 images = 14.3%)                              │
 │   ┌─────────────────────────────────────────────────────────┐   │
 │   │ FINAL evaluation only                                   │   │
 │   │ Never seen during training                              │   │
@@ -2469,7 +2473,7 @@ We used a two-phase training approach with EfficientNet-B0:
 │ Early stopping patience  │ 5 epochs                        │
 │ Gradient clipping        │ max_norm = 1.0                  │
 │ Dropout (classifier)     │ 0.3                             │
-│ Device                   │ MPS (Apple Silicon)             │
+│ Device                   │ NVIDIA GPU (CUDA); Apple MPS/CPU fallback │
 └──────────────────────────┴─────────────────────────────────┘
 ```
 
@@ -2478,20 +2482,23 @@ We used a two-phase training approach with EfficientNet-B0:
 ### Training History (Final Epochs - Fine-tuning Phase)
 
 ```
-Epoch  │ Train Loss │ Train Acc │ Val Loss │ Val Acc
-───────┼────────────┼───────────┼──────────┼────────
-  9    │   0.2060   │  99.67%   │  0.3482  │ 91.77%
- 10    │   0.2067   │  99.61%   │  0.3450  │ 91.94%
+Epoch  │ Train Acc │ Val Loss │ Val Acc
+───────┼───────────┼──────────┼────────
+  9    │  99.46%   │  0.200   │ 99.90%
+ 10    │  99.55%   │  0.200   │ 99.94%
 ```
 
 ### Key Observations
 
 ```
-1. Training accuracy: ~99.6% (model learned training data very well)
-2. Validation accuracy: ~91.9% (good generalization)
-3. Gap between train/val: ~7.7% (some overfitting, but acceptable)
-4. Val loss still decreasing at epoch 10 (could train more)
+1. Training accuracy: ~99.5% (model learned training data very well)
+2. Validation accuracy: 99.94% (best epoch is 10; training took 65.3 minutes on a GTX 1660 SUPER)
+3. Validation is above training accuracy because training images are augmented
+   (cropped, rotated, partly erased), so training is the harder task
+4. Val loss still decreasing slightly at epoch 10, so no early stop
 5. Model saved checkpoints every 2 epochs for safety
+(The earlier MacBook (Apple MPS) run reached best val 97.99% at epoch 8;
+ see reports/RESULTS.md section 6 for the comparison.)
 ```
 
 ### Saved Checkpoints
@@ -2539,7 +2546,7 @@ Applied during training to prevent overfitting:
 ├── Random horizontal flip (50%)
 ├── Random rotation (±15°)
 ├── Color jitter (brightness, contrast, saturation, hue)
-├── Random crop (resize to 256, crop to 224)
+├── RandomResizedCrop(224, scale 0.85-1.0)
 ├── Random grayscale (5%)
 ├── Random erasing (10%)
 └── ImageNet normalization
@@ -2583,11 +2590,11 @@ After training, we evaluated on the held-out test set (20,000 images):
 ├─────────────────┬───────────────────────────────────────┤
 │     Metric      │              Value                    │
 ├─────────────────┼───────────────────────────────────────┤
-│  Accuracy       │  98.13%                               │
-│  Precision      │  96.52%                               │
-│  Recall         │  99.85%                               │
-│  F1-Score       │  98.16%                               │
-│  ROC-AUC        │  ~1.00                                │
+│  Accuracy       │  99.935%                              │
+│  Precision      │  99.97%  (fake = positive class)     │
+│  Recall         │  99.90%                               │
+│  F1-Score       │  99.93%                               │
+│  ROC-AUC        │  0.999999                             │
 └─────────────────┴───────────────────────────────────────┘
 ```
 
@@ -2596,26 +2603,26 @@ After training, we evaluated on the held-out test set (20,000 images):
 ### What These Numbers Mean
 
 ```
-Accuracy = 98.13%
-├── Out of 20,000 test images, 19,625 were classified correctly
-└── Only 375 mistakes total
+Accuracy = 99.935%
+├── Out of 20,000 test images, 19,987 were classified correctly
+└── Only 13 mistakes total
 
-Precision = 96.52%
-├── When model says "FAKE", it's correct 96.52% of the time
-├── Only 3.48% false positives
-└── Real images rarely flagged as fake
+Precision = 99.97%
+├── When model says "FAKE", it's correct 99.97% of the time
+├── Only 3 real faces wrongly flagged as fake
+└── Real images almost never flagged as fake
 
-Recall = 99.85%
-├── Model catches 99.85% of all fakes
-├── Only 0.15% of fakes slip through
+Recall = 99.90%
+├── Model catches 99.90% of all fakes
+├── Only 10 of 10,000 fakes slip through
 └── Almost no fake images missed!
 
-F1-Score = 98.16%
+F1-Score = 99.93%
 ├── Harmonic mean of precision and recall
 ├── Excellent balance
 └── Strong overall performance
 
-ROC-AUC ≈ 1.00
+ROC-AUC = 0.999999
 ├── Near-perfect ranking ability
 ├── Model clearly separates real from fake
 └── Threshold-independent excellence
@@ -2627,15 +2634,15 @@ ROC-AUC ≈ 1.00
                     PREDICTED
                  Fake    |    Real
               ┌─────────┬──────────┐
-       Fake   │  ~9,985 │    ~15   │  (missed only ~15 fakes)
+       Fake   │  9,990  │    10    │  (missed only 10 fakes)
 ACTUAL        ├─────────┼──────────┤
-       Real   │   ~360  │  ~9,640  │  (360 real wrongly called fake)
+       Real   │     3   │  9,997   │  (3 real wrongly called fake)
               └─────────┴──────────┘
 
 Key insight:
 ├── Very high recall (catches almost all fakes)
-├── Good precision (few false accusations)
-└── Trade-off: slightly more false positives than false negatives
+├── Very high precision (few false accusations)
+└── Trade-off: slightly more missed fakes (10) than false alarms (3)
 ```
 
 ### Why High Recall Matters for Deepfakes
@@ -2646,7 +2653,7 @@ In deepfake detection, RECALL is critical:
 ├── A fake that slips through can cause harm
 ├── A false alarm just means manual review
 
-Our model: 99.85% recall = catches almost everything!
+Our model: 99.90% recall = catches almost everything!
 ```
 
 ## 12.3 Generated Reports
@@ -2836,7 +2843,7 @@ Opens in browser at http://localhost:8501
 │  2. MODEL ARCHITECTURE                                      │
 │     ├── EfficientNet-B0 (pretrained ImageNet)               │
 │     ├── Custom classifier head (1280→512→2)                 │
-│     ├── ~5.3M parameters                                    │
+│     ├── 4,664,446 parameters                                │
 │     └── Transfer learning approach                          │
 │                                                             │
 │  3. TRAINING                                                │
@@ -2848,11 +2855,11 @@ Opens in browser at http://localhost:8501
 │     └── Data augmentation (flip, rotate, color, erase)      │
 │                                                             │
 │  4. EVALUATION                                              │
-│     ├── Test accuracy: 98.13%                               │
-│     ├── Precision: 96.52%                                   │
-│     ├── Recall: 99.85%                                      │
-│     ├── F1-Score: 98.16%                                    │
-│     ├── ROC-AUC: ~1.00                                      │
+│     ├── Test accuracy: 99.935%                              │
+│     ├── Precision (fake): 99.97%                            │
+│     ├── Recall: 99.90%                                      │
+│     ├── F1-Score: 99.93%                                    │
+│     ├── ROC-AUC: 0.999999                                   │
 │     ├── Confusion matrix generated                          │
 │     └── ROC curve generated                                 │
 │                                                             │
@@ -2869,6 +2876,8 @@ Opens in browser at http://localhost:8501
 └─────────────────────────────────────────────────────────────┘
 ```
 
+The project also has a CLIP linear probe and a robust EfficientNet variant; see `reports/RESULTS.md`.
+
 ## 15.2 Key Results Table
 
 ```
@@ -2877,10 +2886,10 @@ Opens in browser at http://localhost:8501
 ├────────────────────┼──────────────────────────────────────┤
 │ Model              │ EfficientNet-B0 (Transfer Learning)  │
 │ Dataset            │ 140,000 face images                  │
-│ Training Time      │ ~10 epochs on MPS                    │
-│ Test Accuracy      │ 98.13%                               │
-│ Test F1-Score      │ 98.16%                               │
-│ Test Recall        │ 99.85%                               │
+│ Training Time      │ 10 epochs, 65.3 min on GTX 1660 SUPER│
+│ Test Accuracy      │ 99.935%                              │
+│ Test F1-Score      │ 99.93%                               │
+│ Test Recall        │ 99.90%                               │
 │ Explainability     │ Grad-CAM heatmaps                    │
 │ Deployment         │ Streamlit web app                    │
 └────────────────────┴──────────────────────────────────────┘

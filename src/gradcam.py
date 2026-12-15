@@ -215,7 +215,7 @@ def main():
     parser.add_argument('--image', type=str, required=True,
                         help='Path to input image')
     parser.add_argument('--model', type=str, default='efficientnet',
-                        choices=['efficientnet'],
+                        choices=['efficientnet', 'efficientnet_robust'],
                         help='Model to use')
     parser.add_argument('--checkpoint', type=str, default=None,
                         help='Path to model checkpoint')
