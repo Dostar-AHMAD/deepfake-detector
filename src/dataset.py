@@ -20,9 +20,10 @@ from src.config import (
     IMAGE_SIZE, BATCH_SIZE, NUM_WORKERS, PIN_MEMORY,
     IMAGENET_MEAN, IMAGENET_STD, AUGMENTATION
 )
+from src.degradations import RandomDegradation
 
 
-def get_train_transforms():
+def get_train_transforms(degrade=False):
     """
     Get training data transforms with augmentation.
     
@@ -32,8 +33,10 @@ def get_train_transforms():
     - Random rotation
     - Color jitter (brightness, contrast, saturation)
     - Normalization (ImageNet stats)
+    With degrade=True, half the images are first JPEG-compressed, blurred, noised or downscaled
+    (applied to the full 256 px image, as in the robustness test).
     """
-    return transforms.Compose([
+    return transforms.Compose(([RandomDegradation()] if degrade else []) + [
         # A full-image crop equals the validation resize, so train and test see faces at the same scale.
         transforms.RandomResizedCrop(IMAGE_SIZE, scale=(0.85, 1.0), ratio=(1.0, 1.0)),
         transforms.RandomHorizontalFlip(p=AUGMENTATION['horizontal_flip_prob']),
@@ -64,7 +67,7 @@ def get_val_transforms():
     ])
 
 
-def get_dataloaders(batch_size=None, num_workers=None):
+def get_dataloaders(batch_size=None, num_workers=None, degrade_training=False):
     """
     Create train, validation, and test DataLoaders.
     
@@ -83,7 +86,7 @@ def get_dataloaders(batch_size=None, num_workers=None):
     # Create datasets
     train_dataset = datasets.ImageFolder(
         root=str(TRAIN_DIR),
-        transform=get_train_transforms()
+        transform=get_train_transforms(degrade=degrade_training)
     )
     
     val_dataset = datasets.ImageFolder(

@@ -17,6 +17,8 @@ Usage:
 import argparse
 import json
 import time
+import csv
+
 import numpy as np
 from pathlib import Path
 from tqdm import tqdm
@@ -27,7 +29,7 @@ import torch.nn as nn
 import sys
 sys.path.append(str(Path(__file__).parent.parent))
 
-from src.config import DEVICE, SAVED_MODELS_DIR, REPORTS_DIR, BATCH_SIZE, IMAGE_SIZE
+from src.config import DEVICE, SAVED_MODELS_DIR, REPORTS_DIR, BATCH_SIZE, IMAGE_SIZE, CLASS_NAMES, MODEL_DISPLAY_NAMES
 from src.dataset import get_dataloaders
 from src.train import get_model
 from src.utils.helpers import load_checkpoint, count_parameters
@@ -84,6 +86,15 @@ def evaluate_model(model, test_loader, device):
         'probabilities': all_probabilities,
         'metrics': metrics,
     }
+
+
+def write_predictions_csv(path, image_paths, labels, fake_probabilities):
+    """One row per test image, in test-set order; the notebook builds its error gallery from these."""
+    with open(path, 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(['path', 'label', 'fake_probability'])
+        for image_path, label, fake_probability in zip(image_paths, labels, fake_probabilities):
+            writer.writerow([image_path, CLASS_NAMES[label], f"{fake_probability:.6f}"])
 
 
 def measure_latency_ms(model, device, runs=50):
@@ -164,7 +175,7 @@ def run_evaluation(model_name, checkpoint_path=None):
         results['labels'],
         results['predictions'],
         save_path=str(reports_dir / f"{model_name}_confusion_matrix.png"),
-        title=f'{model_name.upper()} - Confusion Matrix'
+        title=f'{MODEL_DISPLAY_NAMES[model_name]} - Confusion Matrix'
     )
     
     # ROC curve
@@ -172,7 +183,7 @@ def run_evaluation(model_name, checkpoint_path=None):
         results['labels'],
         results['probabilities'],
         save_path=str(reports_dir / f"{model_name}_roc_curve.png"),
-        title=f'{model_name.upper()} - ROC Curve'
+        title=f'{MODEL_DISPLAY_NAMES[model_name]} - ROC Curve'
     )
     
     # Save metrics to JSON
@@ -183,6 +194,12 @@ def run_evaluation(model_name, checkpoint_path=None):
     with open(metrics_path, 'w') as f:
         json.dump(results['metrics'], f, indent=2)
     print(f"\nMetrics saved to: {metrics_path}")
+
+    predictions_path = metrics_dir / f"{model_name}_predictions.csv"
+    image_paths = [Path(path).relative_to(Path(test_loader.dataset.root).parent.parent.parent).as_posix()
+                   for path, _ in test_loader.dataset.samples]
+    write_predictions_csv(predictions_path, image_paths, results['labels'], results['probabilities'])
+    print(f"Per-image predictions saved to: {predictions_path}")
     
     return results
 
@@ -193,7 +210,7 @@ def compare_models():
     print("MODEL COMPARISON")
     print("=" * 70)
     
-    models = ['efficientnet', 'clip']
+    models = list(MODEL_DISPLAY_NAMES)
     results = {}
     
     for model_name in models:
@@ -219,7 +236,7 @@ def compare_models():
 def main():
     parser = argparse.ArgumentParser(description='Evaluate Deepfake Detection Models')
     parser.add_argument('--model', type=str, default='efficientnet',
-                        choices=['efficientnet', 'clip', 'all'],
+                        choices=list(MODEL_DISPLAY_NAMES) + ['all'],
                         help='Model to evaluate')
     parser.add_argument('--checkpoint', type=str, default=None,
                         help='Path to model checkpoint')

@@ -54,6 +54,13 @@ NUM_CLASSES = 2
 # MODEL CONFIGURATION
 # =============================================================================
 
+# Model name -> name shown in figures, the app, the notebook and the slides
+MODEL_DISPLAY_NAMES = {
+    'efficientnet': 'EfficientNet-B0',
+    'efficientnet_robust': 'EfficientNet-B0 (robust)',
+    'clip': 'CLIP linear probe',
+}
+
 # Available models
 AVAILABLE_MODELS = ['efficientnet_b0']
 
@@ -102,13 +109,16 @@ AUGMENTATION = {
     'contrast_limit': 0.2,
     'saturation_limit': 0.2,
     'hue_limit': 0.1,
-    'blur_limit': 3,
-    'blur_prob': 0.3,
-    'noise_var_limit': (10, 50),
-    'noise_prob': 0.3,
-    'compression_quality_lower': 60,
-    'compression_quality_upper': 100,
-    'compression_prob': 0.5,
+}
+
+# Robust model only: damage half the training images the way the robustness test does,
+# with ranges that cover the test levels (src/degradations.py).
+DEGRADATION_AUGMENTATION = {
+    'probability': 0.5,
+    'jpeg_quality': (30, 95),
+    'blur_sigma': (0.3, 2.0),
+    'noise_std': (0.01, 0.1),
+    'downscale_factor': (0.25, 0.9),
 }
 
 # ImageNet normalization (for pretrained models)

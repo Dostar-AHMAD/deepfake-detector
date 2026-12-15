@@ -34,11 +34,11 @@ from src.utils.metrics import plot_training_history
 
 
 def get_model(model_name, num_classes=2):
-    if model_name == 'efficientnet':
+    if model_name in ('efficientnet', 'efficientnet_robust'):
         return EfficientNetB0(num_classes=num_classes, pretrained=True)
     if model_name == 'clip':
         return CLIPLinearProbe(num_classes=num_classes)
-    raise ValueError(f"Unknown model: {model_name}. Use 'efficientnet' or 'clip'.")
+    raise ValueError(f"Unknown model: {model_name}. Use 'efficientnet', 'efficientnet_robust' or 'clip'.")
 
 
 def get_scheduler(optimizer, scheduler_name, num_epochs):
@@ -122,7 +122,7 @@ def train_model(model_name, num_epochs=None, batch_size=None, resume=False):
     set_seed(42)
 
     print("\nLoading data...")
-    train_loader, val_loader, _ = get_dataloaders(batch_size=bs)
+    train_loader, val_loader, _ = get_dataloaders(batch_size=bs, degrade_training=(model_name == 'efficientnet_robust'))
 
     print(f"\nInitializing model: {model_name}")
     model = get_model(model_name)
@@ -250,7 +250,7 @@ def train_model(model_name, num_epochs=None, batch_size=None, resume=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', type=str, default='efficientnet',
-                        choices=['efficientnet'])
+                        choices=['efficientnet', 'efficientnet_robust'])
     parser.add_argument('--epochs',     type=int,  default=None)
     parser.add_argument('--batch_size', type=int,  default=None)
     parser.add_argument('--resume',     action='store_true')

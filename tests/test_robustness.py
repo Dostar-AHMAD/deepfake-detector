@@ -4,7 +4,7 @@ from functools import partial
 import numpy as np
 from PIL import Image
 
-from src.robustness import DEGRADATIONS
+from src.degradations import DEGRADATIONS
 
 
 def test_every_degradation_keeps_size_changes_pixels_and_pickles():
