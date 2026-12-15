@@ -1,170 +1,93 @@
-# Deepfake Image Detector
+# Real or generated? Deepfake face detection
 
-A deep learning project for detecting deepfake/AI-generated face images using EfficientNet-B0.
+Detecting GAN-generated faces with a specialist CNN (EfficientNet-B0), a foundation model (CLIP ViT-B/32 with a
+linear probe), and a robust EfficientNet trained on damaged images. Compared on accuracy, robustness to everyday image
+damage, training effort and serving cost.
 
-## Project Overview
+Computer Vision course project by Dostar Ahmad (MSAI_110). It extends my Deep Learning course project, which trained
+the first EfficientNet-B0 on the same dataset.
 
-This project implements a deepfake image detection system that:
-- Classifies face images as **Real** or **Fake**
-- Uses EfficientNet-B0 with transfer learning (pretrained on ImageNet)
-- Provides explainability through Grad-CAM visualizations
-- Includes a Streamlit web application for easy inference
+## Results at a glance
 
-## Features
+20,000 test images (half real, half fake), GTX 1660 SUPER. Full details: [reports/RESULTS.md](reports/RESULTS.md).
 
-- EfficientNet-B0 transfer learning
-- Pretrained ImageNet weights
-- Data augmentation pipeline
-- Comprehensive evaluation metrics (Accuracy, Precision, Recall, F1, ROC-AUC)
-- Grad-CAM explainability visualizations
-- Streamlit web application for inference
-- Early stopping and learning rate scheduling
-- Apple Silicon (MPS) support
+| | EfficientNet-B0 | EfficientNet-B0 (robust) | CLIP linear probe |
+|---|---|---|---|
+| Test accuracy | 99.935% | 99.910% | 94.575% |
+| Mistakes in 20,000 | 13 | 18 | 1,085 |
+| Fakes caught (recall) | 99.90% | 99.95% | 94.75% |
+| ROC-AUC | 0.999999 | 0.9999 | 0.9878 |
+| Worst accuracy under damage | 50.0% (blur, downscale) | 94.84% (noise 0.1) | 70.0% (JPEG 30) |
+| Trained / total weights | 4.66 M / 4.66 M | 4.66 M / 4.66 M | 1,026 / 87.85 M |
+| Training time | 65.3 min | 88.2 min | 7.5 min |
+| GPU throughput (batch 128) | 1,047 images/s | 1,048 images/s | 322 images/s |
+| Weights file | 18.8 MB | 18.8 MB | 351.4 MB |
 
-## Project Structure
+**Main lesson:** near-perfect accuracy on clean images is not robustness. The original EfficientNet relies on fine
+pixel detail, which a Fourier analysis shows is exactly where real and generated faces differ most and exactly what
+blur and downscaling remove. Training on damaged images fixes nearly all of it: the robust model keeps 99.91% on
+clean images and never drops below 94.8%, beating CLIP at every damage level, at the same serving cost.
 
-```
-deepfake-detector/
-├── data/
-│   ├── raw/
-│   │   ├── real/
-│   │   └── fake/
-│   └── processed/
-│       ├── train/
-│       ├── val/
-│       └── test/
-├── src/
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── efficientnet.py    # EfficientNet-B0 transfer learning
-│   ├── utils/
-│   │   ├── __init__.py
-│   │   ├── metrics.py
-│   │   └── helpers.py
-│   ├── config.py
-│   ├── dataset.py
-│   ├── train.py
-│   ├── evaluate.py
-│   ├── predict.py
-│   └── gradcam.py
-├── app/
-│   └── streamlit_app.py
-├── notebooks/
-├── experiments/
-├── saved_models/
-├── reports/
-│   ├── figures/
-│   └── metrics/
-├── requirements.txt
-└── README.md
-```
+## What is where
+
+| Path | What it is |
+|---|---|
+| [notebooks/deepfake_analysis.ipynb](notebooks/deepfake_analysis.ipynb) | End-to-end walkthrough: data, models, training, live test, comparison, robustness, frequency analysis, Grad-CAM, mistakes (outputs saved; re-runs in a few minutes) |
+| [app/streamlit_app.py](app/streamlit_app.py) | Demo app: three models side by side, face cropping, Grad-CAM, robustness lab, comparison |
+| [Deepfake_Detection_Presentation.pptx](Deepfake_Detection_Presentation.pptx) | Slides with speaker notes, built by `create_ppt.py` from the result files |
+| [reports/RESULTS.md](reports/RESULTS.md) | All results with explanations |
+| [docs/VIVA_GUIDE.md](docs/VIVA_GUIDE.md) | Pitch, demo script, glossary, likely questions |
+| `src/` | Training, evaluation, robustness, frequency analysis, benchmark, face cropping, Grad-CAM |
+| `reports/metrics/`, `reports/figures/` | Every number and figure the project reports |
+| `experiments/` | Training logs and histories per model |
+| `tests/` | Unit tests (`pytest`) |
+| `archive/` | Logs of the earlier MacBook run and a superseded CLIP run |
+| [docs/TECHNICAL_DEEP_DIVE.md](docs/TECHNICAL_DEEP_DIVE.md) | Learning guide from basics: CNNs, transfer learning, ViT and CLIP, every way to adapt a pre-trained model (zero-shot to LoRA to full fine-tuning), robust training, frequency analysis, cost |
+| [docs/MODEL_ARCHITECTURE.md](docs/MODEL_ARCHITECTURE.md) | Layer-by-layer reference for the three models, with measured weight counts |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Setup and run problems with fixes |
 
 ## Setup
 
-### 1. Clone the Repository
-
 ```bash
-git clone https://github.com/yourusername/deepfake-detector.git
-cd deepfake-detector
-```
-
-### 2. Create Virtual Environment
-
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### 3. Install Dependencies
-
-```bash
-pip install --upgrade pip
+python -m venv .venv
+.venv\Scripts\activate                     # Windows; on Linux/macOS: source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126   # NVIDIA GPU
 pip install -r requirements.txt
+python src/download_data.py                 # Kaggle download with kagglehub, or: --zip path/to/archive.zip
 ```
 
-## Dataset
+The data goes to `data/processed/{train,val,test}/{real,fake}`. Checkpoints (`saved_models/*.pth`) are not in git
+because of their size; train them with the commands below. Apple Silicon (MPS) and CPU also work, more slowly.
 
-This project uses the **Kaggle 140k Real and Fake Faces** dataset.
-
-| Split | Images | Description |
-|-------|--------|-------------|
-| Train | 100,000 | 50k real + 50k fake faces |
-| Validation | 20,000 | 10k real + 10k fake faces |
-| Test | 20,000 | 10k real + 10k fake faces |
-| **Total** | **140,000** | |
-
-## Training
+## Reproduce
 
 ```bash
-# Train EfficientNet-B0
-python src/train.py --model efficientnet --epochs 10
-
-# Resume training
-python src/train.py --model efficientnet --epochs 10 --resume
+python src/train.py --model efficientnet --epochs 10          # about 65 min on a GTX 1660 SUPER
+python src/train.py --model efficientnet_robust --epochs 10   # same recipe + damaged training images
+python src/train_clip.py                                      # about 8 min
+python src/evaluate.py --model all                            # metrics, confusion matrices, ROC curves, predictions
+python src/robustness.py                                      # JPEG, blur, noise, downscale on all test images
+python src/frequency.py                                       # Fourier analysis of real vs fake faces
+python src/benchmark.py                                       # size, memory, speed, training cost
+python create_ppt.py                                          # rebuild the slides from the results
 ```
 
-## Evaluation
+## Use
 
 ```bash
-python src/evaluate.py --model efficientnet
+streamlit run app/streamlit_app.py                                        # demo app at http://localhost:8501
+python src/predict.py --image face.jpg --model efficientnet_robust        # one image (or --folder path/)
+python src/gradcam.py --image face.jpg --model efficientnet               # Grad-CAM heatmap
+python -m pytest -q                                                       # tests
 ```
 
-## Inference
+## Data
 
-```bash
-# Predict single image
-python src/predict.py --image path/to/face.jpg --model efficientnet
+Kaggle "140k Real and Fake Faces" (xhlulu): 70,000 real faces from FFHQ (Flickr) and 70,000 faces generated by
+StyleGAN, aligned and cropped to 256 × 256. Fixed split: 100,000 train / 20,000 validation / 20,000 test.
 
-# Predict all images in a folder
-python src/predict.py --folder path/to/images/ --model efficientnet
-```
+## Limits
 
-## Grad-CAM Explainability
-
-```bash
-python src/gradcam.py --image path/to/face.jpg --model efficientnet
-```
-
-## Web Application
-
-```bash
-streamlit run app/streamlit_app.py
-```
-
-## Configuration
-
-All hyperparameters are in `src/config.py`:
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| IMAGE_SIZE | 224 | Input image resolution |
-| BATCH_SIZE | 32 | Training batch size |
-| NUM_EPOCHS | 20 | Maximum training epochs |
-| LEARNING_RATE | 1e-3 | Initial learning rate |
-| EARLY_STOPPING_PATIENCE | 5 | Epochs to wait before stopping |
-| FREEZE_BACKBONE_EPOCHS | 3 | Epochs with frozen backbone |
-| FINE_TUNE_LR | 1e-4 | Learning rate for fine-tuning phase |
-
-## Quick Start
-
-```bash
-# 1. Setup
-source venv/bin/activate
-pip install -r requirements.txt
-
-# 2. Train
-python src/train.py --model efficientnet --epochs 10
-
-# 3. Evaluate
-python src/evaluate.py --model efficientnet
-
-# 4. Predict
-python src/predict.py --image test_image.jpg --model efficientnet
-
-# 5. Web App
-streamlit run app/streamlit_app.py
-```
-
-## License
-
-This project is for educational purposes (MSAI semester project).
+All fakes come from one generator and all real faces from one source, and the test set shares those sources, so the
+results do not show how the models do on other generators (for example diffusion models) or on images from the
+internet. See [reports/RESULTS.md](reports/RESULTS.md) for the full list.

@@ -1,8 +1,8 @@
-# EfficientNet-B0 Architecture — Complete Reference
+# Model Architecture — Complete Reference (Three Models)
 
 **Project:** Deepfake Image Detection  
-**Model:** EfficientNet-B0 with Transfer Learning  
-**Program:** MSAI — Deep Learning Semester Project
+**Models:** EfficientNet-B0 (Sections 1–14), EfficientNet-B0 robust (Section 15), CLIP ViT-B/32 linear probe (Section 16)  
+**Program:** MSAI — extends my Deep Learning semester project for the Computer Vision course
 
 ---
 
@@ -22,6 +22,9 @@
 12. [Training Configuration](#12-training-configuration)
 13. [Final Results](#13-final-results)
 14. [Quick Reference Card](#14-quick-reference-card)
+15. [Model 3 — EfficientNet-B0 (Robust)](#15-model-3--efficientnet-b0-robust)
+16. [Model 2 — CLIP ViT-B/32 Linear Probe](#16-model-2--clip-vit-b32-linear-probe)
+17. [The Three Models Side by Side](#17-the-three-models-side-by-side)
 
 ---
 
@@ -743,7 +746,7 @@ Helps escape local minima early, fine-grained at end
 > **Note:** Validation accuracy kept improving to the last epoch, so the best checkpoint is epoch 10.  
 > We still load `efficientnet_best.pth` (chosen by validation accuracy) for inference, not simply the last epoch.
 >
-> The project also has a CLIP linear probe and a robust EfficientNet variant; see `reports/RESULTS.md`.
+> The robust EfficientNet is in Section 15, the CLIP linear probe in Section 16, and all three side by side in Section 17.
 
 ### Test Set Results
 
@@ -806,20 +809,144 @@ TN = 9,997  (Real correctly identified)
 
 ---
 
+## 15. Model 3 — EfficientNet-B0 (Robust)
+
+The robust model has **exactly the same architecture** as model 1: same backbone, same 1280 → 512 → 2 head, same 4,664,446 weights, same two-phase training. Only its training images differ.
+
+| | EfficientNet-B0 | EfficientNet-B0 (robust) |
+|---|---|---|
+| Architecture | Sections 2–7 | Identical |
+| Training images | Standard augmentation (Section 11) | The same, plus: half the images get one random damage first (JPEG 30–95, blur σ 0.3–2 px, noise std 0.01–0.1, or downscale 0.25–0.9) |
+| Training time | 65.3 min | 88.2 min |
+| Best checkpoint | Epoch 10, val 99.94% | Epoch 9, val 99.92% |
+| Test accuracy (clean) | 99.935% (13 mistakes) | 99.910% (18 mistakes) |
+| Worst accuracy under damage | 50.0% (blur, downscale) | 94.84% (noise std 0.1) |
+| Weights file | `saved_models/efficientnet_best.pth` | `saved_models/efficientnet_robust_best.pth` |
+
+Why the same architecture: changing only the data makes the comparison clean. Any difference in results comes from the damage training. The full story (the collapse, the fix, the frequency evidence) is in `docs/TECHNICAL_DEEP_DIVE.md`, Chapters 17 and 18.
+
+---
+
+## 16. Model 2 — CLIP ViT-B/32 Linear Probe
+
+CLIP's image encoder is a **Vision Transformer**, not a CNN. It cuts the image into patches and lets every patch look at every other patch through self-attention. It was pre-trained by OpenAI on 400 million image–caption pairs to match images with their captions. We keep it frozen and train one linear layer on its output.
+
+### Architecture Diagram
+
+```
+Input image (224 × 224 × 3), ImageNet-normalised
+        │
+        ▼  imagenet_to_clip_normalization  (switch to CLIP's mean/std, no weights)
+        │
+        ▼  Patch embedding: Conv 32×32, stride 32, 3 → 768 channels, no bias
+        │     7 × 7 = 49 patches → 49 tokens of 768 numbers
+        │
+        ▼  + class token (1 × 768)  → 50 tokens
+        ▼  + position embedding (50 × 768)
+        ▼  LayerNorm (ln_pre)
+        │
+        ▼  12 × transformer block  (each: LayerNorm → 12-head self-attention → add;
+        │                                 LayerNorm → MLP 768 → 3,072 → 768 → add)
+        │
+        ▼  LayerNorm (ln_post) on the class token only
+        ▼  Projection 768 → 512
+        │
+        ▼  Scale to length 1 (L2 normalisation)          ── FROZEN up to here ──
+        │
+        ▼  Linear 512 → 2                                ── TRAINED (1,026 weights) ──
+        │
+Output: 2 logits [fake, real]
+```
+
+### Parameter Count by Component (measured)
+
+| Component | Shape | Weights | Trained? |
+|---|---|---|---|
+| Patch embedding (`conv1`) | 768 × 3 × 32 × 32 | 2,359,296 | No |
+| Class token | 768 | 768 | No |
+| Position embedding | 50 × 768 | 38,400 | No |
+| LayerNorm before the blocks (`ln_pre`) | 2 × 768 | 1,536 | No |
+| 12 transformer blocks | 12 × 7,087,872 | 85,054,464 | No |
+| LayerNorm after the blocks (`ln_post`) | 2 × 768 | 1,536 | No |
+| Projection (`proj`) | 768 × 512 | 393,216 | No |
+| **Encoder total** | | **87,849,216** | **No** |
+| Linear probe (`classifier`) | 512 × 2 + 2 | 1,026 | **Yes** |
+| **Model total** | | **87,850,242** | 0.001% trained |
+
+### Inside One Transformer Block (7,087,872 weights)
+
+| Part | What it does | Weights |
+|---|---|---|
+| LayerNorm 1 | Rescales each token's 768 numbers to mean 0, spread 1, then applies a learned scale and shift | 1,536 |
+| Self-attention, 12 heads | Every token builds a query, key and value (768 → 3 × 768); attention weights = softmax(Q·Kᵀ / √64); the output is projected back to 768 | 2,362,368 |
+| LayerNorm 2 | As above | 1,536 |
+| MLP | 768 → 3,072 → 768 with QuickGELU in between, applied to each token on its own | 4,722,432 |
+
+Each part is added back to its input (a residual connection): `x = x + attention(norm(x))`, then `x = x + mlp(norm(x))`. The residual path lets gradients and information pass straight through 12 layers, the same reason MBConv blocks use skip connections (Section 4).
+
+### Why Linear Probe, Not Fine-Tuning
+
+| | Linear probe (ours) | Full fine-tuning of CLIP |
+|---|---|---|
+| Weights trained | 1,026 | 87,850,242 |
+| Training time | 7.5 min (features extracted once) | About 3 hours for 10 epochs (estimate) |
+| What it tests | Do CLIP's general features already separate real from fake? | Can CLIP be reshaped into a fake detector? |
+| Risk | Cannot learn new low-level cues | Can damage the pre-trained features (feature distortion) |
+
+The probe follows Ojha et al. (CVPR 2023), who found that a linear probe on frozen CLIP features generalises to new fake generators better than end-to-end training. Every training type, from zero-shot to LoRA to full fine-tuning, is explained in `docs/TECHNICAL_DEEP_DIVE.md`, Chapter 16.
+
+### Results
+
+| | Value |
+|---|---|
+| Best validation accuracy | 94.69% (epoch 150 of 300) |
+| Test accuracy | 94.575% (1,085 mistakes: 525 fakes missed, 560 real faces flagged) |
+| ROC-AUC | 0.9878 |
+| Worst accuracy under damage | 70.0% (JPEG quality 30) |
+
+---
+
+## 17. The Three Models Side by Side
+
+| | EfficientNet-B0 | EfficientNet-B0 (robust) | CLIP linear probe |
+|---|---|---|---|
+| Network family | CNN | CNN | Vision Transformer |
+| Pre-trained on | ImageNet (1.28 M labelled photos) | ImageNet | 400 M image–caption pairs |
+| Input | 224 × 224, ImageNet normalisation | Same | Same, switched to CLIP normalisation inside the model |
+| Feature vector | 1,280 | 1,280 | 512, scaled to length 1 |
+| Head | 1280 → 512 → 2 with dropout | Same | 512 → 2 |
+| Total weights | 4,664,446 | 4,664,446 | 87,850,242 |
+| Trained weights | 4,664,446 (100%) | 4,664,446 (100%) | 1,026 (0.001%) |
+| Training recipe | Head 3 epochs at 1e-3, then all weights at 1e-4 (LP-FT) | Same + damage augmentation | Probe only: Adam 1e-2, 300 epochs on cached features |
+| Training time | 65.3 min | 88.2 min | 7.5 min |
+| Test accuracy | 99.935% | 99.910% | 94.575% |
+| Worst case under damage | 50.0% | 94.84% | 70.0% |
+| GPU throughput (batch 128) | 1,047 images/s | 1,048 images/s | 322 images/s |
+| Weights file | 18.8 MB | 18.8 MB | 351.4 MB |
+| Grad-CAM | Yes | Yes | No (no convolutional feature map) |
+
+---
+
 ## Related Files
 
 | File | Purpose |
 |------|---------|
 | `src/models/efficientnet.py` | Model class — freeze/unfreeze/forward |
-| `src/train.py` | Two-phase training loop |
+| `src/models/clip_probe.py` | Frozen CLIP encoder + linear layer |
+| `src/train.py` | Two-phase training loop (both EfficientNets) |
+| `src/train_clip.py` | CLIP feature extraction + probe training |
+| `src/degradations.py` | Damage augmentation for the robust model |
 | `src/config.py` | All hyperparameters |
 | `src/dataset.py` | Augmentation pipeline |
 | `src/evaluate.py` | Metrics computation |
 | `src/gradcam.py` | Grad-CAM explainability |
 | `saved_models/efficientnet_best.pth` | Best trained weights (Epoch 10) |
+| `saved_models/efficientnet_robust_best.pth` | Robust model weights (Epoch 9) |
+| `saved_models/clip_best.pth` | CLIP encoder + probe (Epoch 150) |
 | `experiments/efficientnet/training_history.json` | Full 10-epoch history |
-| `reports/metrics/efficientnet_metrics.json` | Test set results |
+| `reports/metrics/*_metrics.json` | Test set results per model |
+| `reports/metrics/benchmark.json` | Cost and speed per model |
 
 ---
 
-*Last updated: EfficientNet-B0 Deepfake Detection — MSAI Semester Project*
+*Last updated: December 2026 — three models, MSAI Computer Vision course*

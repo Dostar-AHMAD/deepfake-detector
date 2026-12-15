@@ -14,6 +14,7 @@ Common issues and solutions for the Deepfake Image Detector project.
 6. [Training Issues](#6-training-issues)
 7. [Training Fixes & Optimizations Applied](#7-training-fixes--optimizations-applied)
 8. [Common Training Errors](#8-common-training-errors)
+9. [Issues From the Three-Model Work](#9-issues-from-the-three-model-work-windows-gtx-1660-super)
 
 ---
 
@@ -107,6 +108,22 @@ kaggle --version
 ---
 
 ## 2. Virtual Environment Issues
+
+### This project on Windows
+
+The environment folder is `.venv` (with a dot) in the project root.
+
+```powershell
+.venv\Scripts\Activate.ps1          # PowerShell
+.venv\Scripts\activate.bat          # Command Prompt
+source .venv/Scripts/activate       # Git Bash
+```
+
+You can also skip activation and call the environment's Python directly: `.venv\Scripts\python.exe src\train.py --model efficientnet`.
+
+If PowerShell refuses to run `Activate.ps1` ("running scripts is disabled"), run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+The rest of this section is for macOS/Linux, where the folder was called `venv`.
 
 ### Problem: `source venv/bin/activate` not working
 
@@ -323,7 +340,7 @@ IMAGE_SIZE = 160  # instead of 224
 
 ### Problem: Training is very slow
 
-**Expected on a CPU-only machine (for example an Intel MacBook).** The main run (NVIDIA GTX 1660 SUPER) took 65.3 minutes for 10 epochs.
+**Expected on a CPU-only machine (for example an Intel MacBook).** On the GTX 1660 SUPER, 10 epochs took 65.3 minutes (robust model: 88.2). If only the first epoch is slow, see Section 9 (cold hard disk).
 
 **Tips:**
 - Use smaller dataset subset first (1k-5k images)
@@ -529,6 +546,30 @@ images, labels = images.to(DEVICE), labels.to(DEVICE)
 
 ---
 
+## 9. Issues From the Three-Model Work (Windows, GTX 1660 SUPER)
+
+These came up while training the robust model and the CLIP probe and building the app, notebook and slides.
+
+| Problem | Cause | What to do |
+|---|---|---|
+| The first epoch is very slow (about 2 batches/s), later epochs fast (about 11 batches/s) | The images sit on a hard disk (HDD). The first pass reads 100,000 files from disk; after that Windows keeps them in RAM (32 GB) | Nothing to fix in code. Don't run other heavy disk work during the first epoch. On an SSD the difference mostly disappears |
+| `Can't pickle local object` when training with `num_workers > 0` | On Windows, data-loading workers are separate processes, and every transform must be picklable. A `lambda` is not | Use `functools.partial(function, level)` instead, which is why every damage function in `src/degradations.py` takes the level as its first argument |
+| `cv2.data.haarcascades` or `CascadeClassifier` missing | OpenCV 5 removed the old Haar cascade face detectors | The project uses YuNet (`cv2.FaceDetectorYN`). Its model file `saved_models/face_detection_yunet_2023mar.onnx` (232 KB) is committed in git; if it is missing, download it again from the `opencv_zoo` repository on GitHub |
+| App says "No face found: the whole image is used" | No face scored above 0.7 confidence: the face is too small, turned away, or covered | Use a photo where the face is large and frontal, or turn off "Crop to the face first". The answer on an uncropped photo is less reliable, because the models only saw tightly cropped faces |
+| App shows fewer than three models | The app lists only models whose `saved_models/<name>_best.pth` exists. `.pth` files are not in git (too large) | Copy the `.pth` files from the training machine, or train the missing model |
+| App says "No trained models found" | No `_best.pth` file at all in `saved_models/` | As above |
+| Compare tab says "No test results found" | `reports/metrics/*_metrics.json` missing | Run `python src/evaluate.py --model <name>` for each model |
+| First CLIP run downloads about 350 MB | open_clip fetches OpenAI's weights the first time and caches them | Needs internet once; run `python src/train_clip.py` or open the app once before the viva |
+| CLIP probe learns very slowly at learning rate 1e-3 | Its features are scaled to length 1, so the layer needs large weights to give confident answers | We use 1e-2 with cosine decay over 300 epochs; 30 epochs at 1e-3 had not converged |
+| Robust model: train accuracy (98.7%) below validation accuracy (99.9%) | Half the training images are damaged on purpose; validation images are clean | Not a bug |
+| Original model gets exactly 50% on blurred images | It calls every blurred face real (0% of fakes caught) | Not a bug in the test: it is the finding that led to the robust model (Deep Dive, Chapter 17) |
+| Speed numbers change between runs (for example 5.8 vs 7.0 ms per image) | GPU clock speed and background programs vary | `src/benchmark.py` warms up before timing and averages many runs; quote only `reports/metrics/benchmark.json` |
+| Notebook stops with a timeout | A cell ran longer than nbconvert's default limit | `jupyter nbconvert --to notebook --execute --inplace notebooks/deepfake_analysis.ipynb --ExecutePreprocessor.timeout=1200`. Keep `RUN_TRAINING = False` (the default) so it loads the saved models instead of retraining |
+| Tests fight a running training job for the GPU | Both want GPU memory | Run the tests on the CPU: `CUDA_VISIBLE_DEVICES="" python -m pytest -q` (Git Bash) |
+| Streamlit app reachable from other computers | Streamlit listens on all network interfaces by default | `.streamlit/config.toml` sets `server.address = "localhost"`, so only this computer can open it |
+
+---
+
 ## Quick Debug Checklist
 
 When something goes wrong, check these in order:
@@ -560,8 +601,15 @@ When something goes wrong, check these in order:
 [OK] data/processed/train  - 100,000 images (50k real + 50k fake)
 [OK] data/processed/val    - 20,000 images balanced
 [OK] data/processed/test   - 20,000 images balanced
+[OK] src/degradations.py   - damage functions + RandomDegradation (tests/test_degradations.py)
+[OK] src/train_clip.py     - CLIP features extracted once, probe trained
+[OK] src/frequency.py      - radial spectrum and band differences (tests/test_frequency.py)
+[OK] src/face_crop.py      - YuNet crop matches dataset framing (tests/test_face_crop.py)
+[OK] src/benchmark.py      - training time, energy, speed, memory (tests/test_benchmark.py)
+[OK] src/comparison.py     - one table for app, notebook and slides (tests/test_comparison.py)
+[OK] app/streamlit_app.py  - four tabs, AppTest (tests/test_app.py)
 ```
 
 ---
 
-*Last updated: EfficientNet-B0 only architecture - Ready for training*
+*Last updated: December 2026 — three models, robustness, app and slides*

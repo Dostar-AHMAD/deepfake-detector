@@ -4,7 +4,7 @@
 - **Project**: Deepfake Image Detector (Semester Project)
 - **Purpose**: Complete technical reference for understanding the entire project
 - **Approach**: Zero assumed knowledge — everything explained from basics
-- **Last Updated**: Session 2 - Environment Setup & Data Pipeline
+- **Last Updated**: December 2026 — three models (EfficientNet-B0, robust EfficientNet-B0, CLIP linear probe), robustness, frequency analysis, face cropping, cost and serving
 
 ---
 
@@ -101,9 +101,40 @@
     - What It Shows
 
 14. [Chapter 14: Web Application (Streamlit)](#chapter-14-web-application-streamlit)
-    - Architecture
-    - How It Works
-    - Features
+    - The four tabs
+    - How a prediction is made
+    - Design choices
+
+15. [Chapter 15: Vision Transformers and CLIP](#chapter-15-vision-transformers-and-clip)
+    - How a ViT reads an image (patches, tokens, self-attention)
+    - How CLIP was pre-trained (contrastive learning)
+    - CLIP's own normalisation
+
+16. [Chapter 16: Ways to Adapt a Pre-trained Model (CLIP Training Types)](#chapter-16-ways-to-adapt-a-pre-trained-model-clip-training-types)
+    - Zero-shot, k-NN probe, linear probe
+    - Parameter-efficient fine-tuning (LoRA, adapters, prompts)
+    - Partial and full fine-tuning, LP-FT, feature distortion
+    - Why we chose the linear probe for CLIP
+
+17. [Chapter 17: Robust Training (Model 3)](#chapter-17-robust-training-model-3)
+    - The collapse under blur
+    - Training on damaged images
+    - Results and trade-off
+
+18. [Chapter 18: Frequency Analysis](#chapter-18-frequency-analysis--why-blur-breaks-the-original-model)
+    - Frequencies in an image
+    - What blur removes, in numbers
+
+19. [Chapter 19: Face Cropping for Real-World Photos](#chapter-19-face-cropping-for-real-world-photos)
+    - Domain shift
+    - YuNet and the measured crop
+
+20. [Chapter 20: Cost and Serving](#chapter-20-cost-and-serving)
+    - Training cost, energy, speed, memory
+    - Which model to deploy
+
+21. [Chapter 21: Project Summary](#chapter-21-project-summary)
+    - Results, structure, commands, references
 
 ---
 
@@ -1630,6 +1661,8 @@ APPROACH 2: Fine-tuning (Train some/all layers)
 └─────────────────────────────────────────────────┘
 ```
 
+> Chapter 16 extends these two approaches to the full ladder used with CLIP-style models: zero-shot, k-NN, linear probe, LoRA and adapters, partial and full fine-tuning.
+
 ### Our Strategy (Two-Stage)
 
 ```
@@ -2429,6 +2462,8 @@ Validation and test data only get resize + normalize.
 
 # CHAPTER 11: TRAINING - WHAT WE DID
 
+> This chapter covers model 1, EfficientNet-B0. The CLIP linear probe is in Chapter 16.3 and the robust EfficientNet in Chapter 17.
+
 ## 11.1 Training Strategy (Two-Phase Transfer Learning)
 
 We used a two-phase training approach with EfficientNet-B0:
@@ -2579,6 +2614,8 @@ Loss:                          Accuracy:
 ---
 
 # CHAPTER 12: EVALUATION RESULTS
+
+> This chapter covers model 1 on the clean test set. All three models side by side: Chapter 21.2. Damaged images: Chapter 17.
 
 ## 12.1 Test Set Performance
 
@@ -2735,6 +2772,8 @@ Output: Side-by-side visualization showing:
 └── Overlay (60% image + 40% heatmap)
 ```
 
+Grad-CAM works for both EfficientNet models (`--model efficientnet_robust` for the robust one). It does not work for the CLIP probe: Grad-CAM needs a convolutional feature map (a grid of channels), and a Vision Transformer has 50 tokens instead. A ViT needs a different method, such as attention rollout, which maps how much the class token attends to each patch.
+
 ## 13.4 What Grad-CAM Reveals for Deepfakes
 
 ```
@@ -2764,189 +2803,620 @@ Why this matters:
 
 ## 14.1 What We Built
 
-```
-A web application that allows anyone to:
-1. Upload a face image
-2. Get instant real/fake prediction
-3. See confidence score
-4. View probability distribution
+The app (`app/streamlit_app.py`) is the live demo. It loads every trained model it finds in `saved_models/` and shows their answers side by side.
 
-Tech stack:
-├── Streamlit (Python web framework)
-├── PyTorch (model inference)
-├── EfficientNet-B0 (trained model)
-└── Runs locally on any machine
-```
+| Tab | What you do | What you see |
+|---|---|---|
+| Detect | Pick one of 8 test faces (4 real, 4 fake) or upload your own photo | Each model's fake probability and verdict, plus Grad-CAM heatmaps for the two EfficientNet models |
+| Robustness lab | Pick a damage (JPEG, blur, noise, downscale) and a level | The damaged image next to the original, and how each model's answer changes |
+| Compare models | Nothing; it is a read-only page | The 16-row comparison (quality, cost, serving) and the result figures |
+| How it works | Nothing; it is a read-only page | The pipeline, the three models and the limits, in plain words |
 
-## 14.2 How It Works
+The levels in the Robustness lab are the same ones the full robustness test used on 20,000 images (Chapter 17), so the demo and the report agree.
 
-```
-User uploads image
-        ↓
-┌─────────────────────────┐
-│  1. Load image (PIL)    │
-│  2. Resize to 224×224   │
-│  3. Normalize (ImageNet)│
-│  4. Convert to tensor   │
-└────────────┬────────────┘
-             ↓
-┌─────────────────────────┐
-│  5. Feed to model       │
-│  6. Get raw outputs     │
-│  7. Apply softmax       │
-│  8. Get probabilities   │
-└────────────┬────────────┘
-             ↓
-┌─────────────────────────┐
-│  9. Display prediction  │
-│ 10. Show confidence     │
-│ 11. Show prob bar       │
-└─────────────────────────┘
+## 14.2 How a Prediction Is Made
+
+```mermaid
+flowchart LR
+    A[Photo] --> B{Crop to the face?}
+    B -- yes --> C[YuNet finds the face<br/>square crop, Chapter 19]
+    B -- no --> D[Whole photo]
+    C --> E[Resize to 256 px<br/>like the dataset]
+    D --> E
+    E --> F[Resize to 224 px<br/>ImageNet normalisation]
+    F --> G[Each model]
+    G --> H[Softmax: fake probability]
+    H --> I[Verdict: FAKE if ≥ 0.5]
 ```
 
 ## 14.3 Running the App
 
 ```bash
-streamlit run app/streamlit_app.py
+.venv\Scripts\streamlit run app/streamlit_app.py
 ```
 
-Opens in browser at http://localhost:8501
+It opens at http://localhost:8501. The file `.streamlit/config.toml` keeps the app on this computer only (`server.address = "localhost"`), turns off Streamlit's usage statistics and sets the colours.
 
-## 14.4 Features
+## 14.4 Design Choices
 
-```
-├── Image upload (JPG, PNG, WebP)
-├── EfficientNet-B0 inference
-├── Real/Fake prediction with confidence
-├── Probability distribution display
-├── Progress bar visualization
-└── Clean, professional UI
-```
+| Choice | Why |
+|---|---|
+| Models load once and stay in memory (`st.cache_resource`) | Switching images is instant; loading CLIP takes seconds |
+| Only models whose weights exist are shown | The app still runs if a `.pth` file is missing |
+| Grad-CAM hooks are removed after each heatmap | Each heatmap adds hooks to the model; without removal they pile up and slow every later prediction |
+| The comparison tab reads the same JSON files as the report and slides (`src/comparison.py`) | One source of truth: no number can differ between app, notebook and slides |
+| Tested with Streamlit's AppTest (`tests/test_app.py`) | The test runs the app headless and checks the title and that every available model gets its verdict bars |
 
 ---
 
-# CHAPTER 15: PROJECT SUMMARY
+# CHAPTER 15: VISION TRANSFORMERS AND CLIP
 
-## 15.1 What We Accomplished
+## 15.1 Why a Second Model
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    PROJECT PIPELINE                          │
-├─────────────────────────────────────────────────────────────┤
-│                                                             │
-│  1. DATA PREPARATION                                        │
-│     ├── Downloaded 140k face images (Kaggle)                │
-│     ├── Organized into train/val/test splits                │
-│     ├── 100k train + 20k val + 20k test                     │
-│     └── Balanced classes (50% real, 50% fake)               │
-│                                                             │
-│  2. MODEL ARCHITECTURE                                      │
-│     ├── EfficientNet-B0 (pretrained ImageNet)               │
-│     ├── Custom classifier head (1280→512→2)                 │
-│     ├── 4,664,446 parameters                                │
-│     └── Transfer learning approach                          │
-│                                                             │
-│  3. TRAINING                                                │
-│     ├── Phase 1: Frozen backbone (3 epochs, LR=1e-3)        │
-│     ├── Phase 2: Fine-tuning (7 epochs, LR=1e-4)           │
-│     ├── Total: 10 epochs                                    │
-│     ├── Adam optimizer + Cosine LR scheduler                │
-│     ├── Label smoothing + Gradient clipping                 │
-│     └── Data augmentation (flip, rotate, color, erase)      │
-│                                                             │
-│  4. EVALUATION                                              │
-│     ├── Test accuracy: 99.935%                              │
-│     ├── Precision (fake): 99.97%                            │
-│     ├── Recall: 99.90%                                      │
-│     ├── F1-Score: 99.93%                                    │
-│     ├── ROC-AUC: 0.999999                                   │
-│     ├── Confusion matrix generated                          │
-│     └── ROC curve generated                                 │
-│                                                             │
-│  5. EXPLAINABILITY                                          │
-│     ├── Grad-CAM implementation                             │
-│     ├── Heatmap visualizations                              │
-│     └── Shows model attention regions                       │
-│                                                             │
-│  6. DEPLOYMENT                                              │
-│     ├── Streamlit web application                           │
-│     ├── Upload image → Get prediction                       │
-│     └── Real-time inference                                 │
-│                                                             │
-└─────────────────────────────────────────────────────────────┘
+EfficientNet is a CNN pre-trained on ImageNet labels. To know whether our result depends on that choice, we compare it with a model that differs in every important way.
+
+| | EfficientNet-B0 | CLIP ViT-B/32 |
+|---|---|---|
+| Network family | CNN: small filters slide over the image | Transformer: the image is cut into patches that all look at each other |
+| Pre-trained on | ImageNet: 1.28 million photos, 1,000 class labels | 400 million image–caption pairs from the internet |
+| What pre-training taught it | Which of 1,000 objects is in a photo | Which caption belongs to which photo |
+| How we adapted it | Trained every weight (full fine-tuning) | Trained one small final layer (linear probe) |
+| Weights | 4.66 million, all trained | 87.85 million, 1,026 trained |
+
+What it means: if both did well, the task would be easy for any modern model. They do not do equally well, and the gap tells us what kind of knowledge detection needs (Section 16.8).
+
+## 15.2 How a Vision Transformer Reads an Image
+
+ViT-B/32 means "Vision Transformer, Base size, 32-pixel patches".
+
+```mermaid
+flowchart LR
+    I[224×224 image] --> P[49 patches<br/>32×32 px each]
+    P --> E[Patch embedding<br/>3,072 → 768 numbers]
+    E --> T[+ class token<br/>+ position embedding<br/>50 tokens × 768]
+    T --> L[12 transformer layers<br/>self-attention + MLP]
+    L --> C[Class token output]
+    C --> J[Projection 768 → 512]
+    J --> F[Image embedding<br/>512 numbers]
 ```
 
-The project also has a CLIP linear probe and a robust EfficientNet variant; see `reports/RESULTS.md`.
+Step by step:
 
-## 15.2 Key Results Table
+1. **Patches.** The 224×224 image is cut into a 7×7 grid: 49 patches of 32×32 pixels.
+2. **Patch embedding.** Each patch is 32 × 32 × 3 = 3,072 numbers. One learned matrix turns it into 768 numbers, a "token". In code this is a convolution with a 32×32 kernel and stride 32 (2,359,296 weights).
+3. **Class token.** One extra learned token is put in front: 50 tokens in total. It holds no pixels; its job is to collect a summary of the whole image.
+4. **Position embedding.** A learned vector is added to each token, so the model knows where each patch came from. A transformer has no built-in sense of order; without this, a shuffled image would look the same.
+5. **12 transformer layers.** Each layer does self-attention (every token looks at every other token) and then a small MLP on each token (768 → 3,072 → 768).
+6. **Output.** The class token's final 768 numbers are projected to 512. That is the image embedding.
+
+### Self-attention in plain words
+
+For each token the layer makes three vectors:
+
+| Vector | Plain meaning |
+|---|---|
+| Query (Q) | "What am I looking for?" |
+| Key (K) | "What do I contain?" |
+| Value (V) | "What do I pass on if someone attends to me?" |
+
+How much token A attends to token B is the dot product of A's query with B's key. The scores are scaled, turned into weights with softmax, and A's output is the weighted sum of all values:
 
 ```
-┌────────────────────┬──────────────────────────────────────┐
-│      Aspect        │              Result                  │
-├────────────────────┼──────────────────────────────────────┤
-│ Model              │ EfficientNet-B0 (Transfer Learning)  │
-│ Dataset            │ 140,000 face images                  │
-│ Training Time      │ 10 epochs, 65.3 min on GTX 1660 SUPER│
-│ Test Accuracy      │ 99.935%                              │
-│ Test F1-Score      │ 99.93%                               │
-│ Test Recall        │ 99.90%                               │
-│ Explainability     │ Grad-CAM heatmaps                    │
-│ Deployment         │ Streamlit web app                    │
-└────────────────────┴──────────────────────────────────────┘
+Attention(Q, K, V) = softmax(Q·Kᵀ / √d) · V        d = 64 (768 split over 12 heads)
 ```
 
-## 15.3 Project Structure (Final)
+"12 heads" means this is done 12 times in parallel with different Q, K, V matrices, so each head can look for a different relationship (for example, one head links the two eyes, another links skin patches).
+
+### CNN versus ViT
+
+| | CNN (EfficientNet) | ViT (CLIP) |
+|---|---|---|
+| What one unit sees at first | A small neighbourhood (3×3 or 5×5 pixels) | The whole image, from layer 1 |
+| Built-in assumptions | Nearby pixels belong together; a pattern means the same anywhere | Almost none; it learns them from data |
+| Data it needs to pre-train well | Moderate (ImageNet is enough) | A lot (CLIP used 400 million pairs) |
+| Cost grows with | Image area | Number of tokens squared (only 50 here) |
+
+### QuickGELU
+
+The MLP inside each layer uses an activation function. OpenAI trained CLIP with QuickGELU, `x · sigmoid(1.702 · x)`, a fast approximation of GELU. The open_clip library's plain `ViT-B-32` setting uses exact GELU; loading OpenAI's weights into it gives slightly wrong features. We load `ViT-B-32-quickgelu` (`src/models/clip_probe.py`) so the weights run with the activation they were trained with.
+
+## 15.3 How CLIP Was Pre-trained: Contrastive Learning
+
+CLIP stands for Contrastive Language–Image Pre-training (Radford et al., 2021). It has two encoders that output vectors of the same size (512 for ViT-B/32):
+
+- an image encoder (the ViT above)
+- a text encoder (a transformer that reads captions)
+
+Training on one batch of N image–caption pairs:
+
+1. Encode the N images and the N captions. Scale every vector to length 1.
+2. Compute all N × N cosine similarities (image i with caption j).
+3. The N correct pairs sit on the diagonal. The loss pushes each diagonal similarity up and every other one down.
+4. Before softmax, similarities are divided by a learned temperature τ that controls how sharp the choice is.
+
+| | caption 1 | caption 2 | caption 3 |
+|---|---|---|---|
+| image 1 | **high** | low | low |
+| image 2 | low | **high** | low |
+| image 3 | low | low | **high** |
+
+```
+S[i, j] = cos(image_i, caption_j) / τ
+Loss    = ½ · ( CrossEntropy(rows of S, diagonal) + CrossEntropy(columns of S, diagonal) )
+```
+
+The row term asks "which caption is this image's?"; the column term asks "which image is this caption's?". OpenAI used 400 million pairs and batches of 32,768, so each image competed against 32,767 wrong captions per step.
+
+What it means: CLIP's image embedding describes what a human would write about the image: objects, scene, style, sometimes "a drawing" versus "a photo". Nothing in this objective rewards noticing invisible pixel-level traces, which matters for us (Section 16.8).
+
+## 15.4 CLIP's Own Normalisation
+
+Every pre-trained model expects pixels normalised the way it was trained.
+
+| | Mean (R, G, B) | Std (R, G, B) |
+|---|---|---|
+| ImageNet (EfficientNet) | 0.485, 0.456, 0.406 | 0.229, 0.224, 0.225 |
+| OpenAI CLIP | 0.481, 0.458, 0.408 | 0.269, 0.261, 0.276 |
+
+Our data loader normalises with ImageNet values for every model. Inside the CLIP model, `imagenet_to_clip_normalization` undoes the ImageNet step and applies CLIP's. So one data pipeline serves all three models. This matters because a frozen model cannot adapt to inputs that are shifted or scaled wrongly.
+
+---
+
+# CHAPTER 16: WAYS TO ADAPT A PRE-TRAINED MODEL (CLIP TRAINING TYPES)
+
+Chapter 5 described two options: freeze the backbone, or fine-tune it. In practice there is a ladder of options, from "train nothing" to "train everything". Each step up trains more weights, needs more data and compute, and can fit the task more closely, but risks losing the general knowledge from pre-training.
+
+```mermaid
+flowchart TB
+    Z["Zero-shot<br/>train nothing"] --> K["k-NN probe<br/>train nothing, store examples"]
+    K --> LP["Linear probe<br/>train one layer — our CLIP"]
+    LP --> PE["Parameter-efficient fine-tuning<br/>LoRA, adapters, prompts"]
+    PE --> PF["Partial fine-tuning<br/>last few blocks"]
+    PF --> FF["Full fine-tuning<br/>every weight — our EfficientNets"]
+    FF --> S["Training from scratch<br/>no pre-training"]
+```
+
+## 16.1 Zero-shot Classification
+
+**How it works.** Write one sentence per class, for example "a photo of a real human face" and "an AI-generated image of a human face". Encode both with CLIP's text encoder. For a test image, compute its cosine similarity to each sentence; the closest sentence wins. Multiplying the similarities by 100 and applying softmax gives probabilities.
+
+**Trains:** nothing. **Needs:** no labelled images at all.
+
+**Prompt engineering.** Results change with the wording. The CLIP paper averaged the text embeddings of many templates ("a photo of a {}", "a blurry photo of a {}", ...), called prompt ensembling.
+
+**For our task:** weak in principle. Internet captions rarely say whether a face is generated, and the cues we need are pixel-level, not about content. We did not run it; it would be a cheap extension (it needs CLIP's text encoder, which our model does not keep).
+
+## 16.2 k-Nearest-Neighbour (k-NN) Probe
+
+**How it works.** Encode every training image once and store the embeddings with their labels. For a new image, find the k most similar stored embeddings and take a majority vote.
+
+**Trains:** nothing. **Needs:** labelled images, and memory for all embeddings (100,000 × 512 numbers ≈ 205 MB in 32-bit floats).
+
+Ojha et al. (2023) tested both nearest-neighbour and linear probing on CLIP features for fake detection. We use the linear probe: one small layer and the same prediction time whatever the training set size.
+
+## 16.3 Linear Probe (What We Did for CLIP)
+
+**How it works.** Freeze the whole encoder. Put one linear layer (512 → 2) on the image embedding. Train only that layer. Code: `src/models/clip_probe.py` and `src/train_clip.py`.
+
+```mermaid
+flowchart LR
+    A[Image] --> B["CLIP ViT-B/32<br/>frozen, 87,849,216 weights"]
+    B --> C["512 features<br/>scaled to length 1"]
+    C --> D["Linear layer 512 → 2<br/>1,026 trained weights"]
+    D --> E[fake / real]
+```
+
+| Setting | Our value | Why |
+|---|---|---|
+| Encoder | ViT-B/32, OpenAI weights, frozen | The point is to test the pre-trained features as they are |
+| Features | 512 per image, scaled to length 1 | CLIP compares embeddings by direction, not length |
+| Trained weights | 1,026 (512 × 2 + 2 biases) | |
+| Feature extraction | Once: 7.1 min for 120,000 images (train + validation) | A frozen encoder gives the same features every time, so we compute them once and keep them on the GPU |
+| Augmentation | None | A random crop changes the features, so the encoder would have to run again every epoch (7 min × 300 epochs) |
+| Optimiser | Adam, learning rate 1e-2, cosine decay over 300 epochs, batch 1,024 | Length-1 features need large weights; a high starting rate gets there fast. A first try with 30 epochs at 1e-3 had not converged |
+| Loss | Cross-entropy, no label smoothing | |
+| Best epoch | 150 of 300 (validation 94.69%) | The checkpoint keeps the best validation epoch |
+| Total time | 7.5 min | The 300 epochs on cached features take under half a minute |
+| Test accuracy | 94.575% (1,085 mistakes in 20,000) | |
+
+**Why "linear" matters.** A linear layer can only draw a flat boundary (a hyperplane) through the 512-number space. So the probe measures how well real and fake are already separated in CLIP's space ("linearly separable"). 94.6% means most faces are; the remaining 5% cannot be split by any flat cut there.
+
+**Same as logistic regression.** A linear layer with softmax and cross-entropy is exactly multinomial logistic regression. The CLIP paper itself used scikit-learn's logistic regression for its linear-probe results; we use PyTorch so the probe saves and loads like our other models.
+
+## 16.4 Parameter-Efficient Fine-Tuning (PEFT)
+
+The middle ground: keep the original weights frozen, but add a small number of new trainable weights inside the network, so the features themselves can change a little.
+
+| Method | What is added | Trainable weights (ViT-B/32 example) |
+|---|---|---|
+| LoRA (Hu et al., 2022) | For chosen weight matrices W, a low-rank update: W + B·A | Rank 8 on the query and value matrices of all 12 layers: 24 × 2 × 768 × 8 = 294,912 (0.3% of 87.8 M) |
+| Adapters (Houlsby et al., 2019; CLIP-Adapter, Gao et al., 2021) | Small bottleneck MLPs after layers or on top of the features | Usually 1–5% of the model |
+| Visual prompt tuning (VPT, Jia et al., 2022) | A few learned extra tokens next to the 50 image tokens | 10 tokens × 768 = 7,680 per layer where added |
+| Prompt learning (CoOp, Zhou et al., 2022) | Learned word vectors replace the hand-written words of a zero-shot prompt | 16 tokens × 512 = 8,192 |
+
+**LoRA in plain words.** The change a task needs in a big matrix can often be approximated by multiplying two thin matrices: A (8 × 768) and B (768 × 8). Training only the thin ones saves memory. B starts at zero, so training begins from exactly the pre-trained model. After training, B·A can be added into W, so serving costs nothing extra.
+
+**What it costs.** Memory drops (no gradients or optimiser state for the frozen weights). Compute per step stays close to full fine-tuning, because the gradient still has to flow back through the whole network to reach the small added weights.
+
+## 16.5 Partial and Full Fine-Tuning
+
+**Partial fine-tuning:** unfreeze only the last few blocks and the head. The early blocks, which detect generic edges and textures, stay frozen.
+
+**Full fine-tuning:** train every weight with a small learning rate. This is what we did for both EfficientNets.
+
+**Full fine-tuning of CLIP on our GPU (rough estimate, not run):**
+
+| Item | Estimate | How |
+|---|---|---|
+| Memory | About 1.4 GB plus activations; fits in 6 GB at batch 32 | Weights 351 MB + gradients 351 MB + Adam's two running averages 703 MB |
+| Time | About 3 hours for 10 epochs (EfficientNet: 65 min) | A training step costs about 3 forward passes; 322 images/s forward means about 100 images/s training, so about 17 min per 100,000 images |
+
+**The risk: feature distortion.** Kumar et al. (2022) showed that fine-tuning with a new, random head can damage the pre-trained features. The first large, noisy gradients from the random head flow back into the encoder before the head has learned anything. The model then does worse on data unlike its training set. Their fix is **LP-FT**: first linear-probe (train the head only), then fine-tune everything.
+
+**Our EfficientNet schedule is LP-FT.** Phase 1 trains only the new head for 3 epochs at 1e-3 while the backbone is frozen, which is a probe (with a 2-layer head instead of 1); phase 2 trains every weight at 1e-4. So our two models are the two halves of the same recipe: CLIP stops after the probe, EfficientNet continues.
+
+**WiSE-FT (Wortsman et al., 2022)** is another fix: average the weights of the zero-shot model and the fine-tuned model, to keep some of the first's robustness and some of the second's accuracy.
+
+## 16.6 Training From Scratch
+
+Random weights, no pre-training. With 100,000 images a model would likely learn this dataset's shortcuts and little else, and training would take far longer. Not used.
+
+## 16.7 Side by Side
+
+| Type | Weights trained | Labelled data | Compute | Can it learn new low-level cues? | In our project |
+|---|---|---|---|---|---|
+| Zero-shot | 0 | None | Encode only | No | Not run |
+| k-NN probe | 0 | Yes, stored | Encode + search | No | Not run |
+| Linear probe | 1,026 | Yes | Encode once + seconds | No, it only reads existing features | CLIP: 94.575% |
+| LoRA / adapters / prompts | Thousands to a million | Yes | Near full fine-tuning per step, less memory | Partly | Not run |
+| Partial fine-tuning | Last blocks | Yes | Medium | Partly | Not run |
+| Full fine-tuning (LP-FT) | 4,664,446 | Yes | 65–88 min | Yes | EfficientNet: 99.935%; robust: 99.910% |
+| From scratch | All | Very many | Highest | Yes, but overfits | Not run |
+
+## 16.8 Why We Chose the Linear Probe for CLIP
+
+1. **It answers a clear question:** do general-purpose features, unchanged, already know real from fake? Ojha et al. (2023) found that a linear probe on frozen CLIP features generalised to new generators far better than detectors trained end to end, which mostly learned traces of the one generator they were trained on. They used the larger ViT-L/14; we test the idea with ViT-B/32, which fits our GPU and time.
+2. **It is the opposite end of the ladder from EfficientNet:** 1,026 trained weights against 4.66 million. The gap between them measures what full training adds.
+3. **It is cheap:** 7.5 minutes, 0.016 kWh, and the trained part is 4 KB.
+4. **It is fair:** same data, same splits, same test set, same seed as the other models.
+
+**What we learned:**
+
+| Finding | What it means |
+|---|---|
+| Linear probe 94.6% against full fine-tuning 99.9% | The last 5 points need cues that CLIP's features do not lay out in a separable way. Most likely the fine pixel and frequency traces of the generator (Chapter 18): matching captions never rewarded noticing them |
+| Under damage, CLIP's worst case is 70.0%, the original EfficientNet's 50.0% | CLIP likely leans more on overall content, which damage hurts less. But it still loses up to 25 points |
+| The robust EfficientNet beats CLIP at every damage level (worst 94.8%) | Training the right weights on the right data beats general features here |
+
+**Next steps with more time:** LP-FT or LoRA on CLIP, a larger CLIP (ViT-L/14, as Ojha et al.), and a test on faces from other generators (diffusion models).
+
+---
+
+# CHAPTER 17: ROBUST TRAINING (MODEL 3)
+
+## 17.1 The Problem We Found
+
+The robustness test (`src/robustness.py`) damages all 20,000 test images in a fixed way and measures accuracy again. The original EfficientNet collapsed:
+
+| Damage | Accuracy | Fakes caught |
+|---|---|---|
+| None | 99.935% | 99.90% |
+| Blur σ = 1 px | 55.0% | 10.1% |
+| Blur σ = 1.5 or 2 px | 50.0% | 0% |
+| Downscale to half size | 50.0% | 0.01% |
+| JPEG quality 30 | 91.2% | |
+| Noise std 0.1 | 57.25% | |
+
+50% on a balanced test set is a coin flip. Here the model calls every blurred face **real**: it catches no fakes but raises no false alarms either. The traces it used to spot fakes are gone after blur, so every face looks real to it. A one-pixel blur is what many messaging apps and cameras do anyway.
+
+## 17.2 The Idea: Show the Model Damaged Images in Training
+
+If the model sometimes sees damaged faces during training, with the correct label, it has to find cues that survive the damage. This is data augmentation: each augmentation states a change that should **not** change the answer.
+
+`RandomDegradation` (`src/degradations.py`): with probability 0.5, apply exactly one of four damages at a random strength.
+
+| Damage | Range in training | Levels in the test |
+|---|---|---|
+| JPEG quality | 30–95 (whole number) | 90, 70, 50, 30 |
+| Blur σ | 0.3–2.0 px | 0.5, 1, 1.5, 2 |
+| Noise std (0–1 pixel scale) | 0.01–0.1 | 0.02, 0.05, 0.1 |
+| Downscale factor (shrink, then enlarge back) | 0.25–0.9 | 0.75, 0.5, 0.25 |
+
+| Decision | Why |
+|---|---|
+| Probability 0.5 | Half the images stay clean, so the model keeps its clean-image skill |
+| One damage at a time, random strength | The model sees the whole range, not only the test levels |
+| Applied to the 256 px image before crop and resize | The same point where the robustness test applies it |
+| A fresh noise pattern per training image | Otherwise the model could memorise one pattern. The test uses one fixed pattern, so runs are repeatable and fair to both classes |
+| Everything else unchanged | Same architecture, LP-FT schedule, epochs and seed, so the damage training is the only difference |
+
+The settings live in one place: `DEGRADATION_AUGMENTATION` in `src/config.py`.
+
+## 17.3 Training
+
+| | Original | Robust |
+|---|---|---|
+| Epochs | 10 | 10 |
+| Best validation accuracy | 99.94% (epoch 10) | 99.92% (epoch 9) |
+| Training time | 65.3 min | 88.2 min |
+| Energy (upper estimate) | 0.136 kWh | 0.184 kWh |
+
+The extra time comes from JPEG encoding and blurring on the CPU, plus a slow first epoch while the hard disk was not yet cached.
+
+**Train accuracy below validation accuracy** (98.7% against 99.9% at epoch 10) is normal here: half the training images are damaged and harder, while validation images are clean.
+
+## 17.4 Results
+
+**Clean test set (20,000 images):**
+
+| | Original | Robust |
+|---|---|---|
+| Accuracy | 99.935% | 99.910% |
+| Mistakes | 13 | 18 |
+| Fakes missed | 10 | 5 |
+| Real faces flagged as fake | 3 | 13 |
+
+The cost of robustness: 5 more mistakes in 20,000 (0.025 points). The robust model catches more fakes but wrongly flags more real faces.
+
+**Damaged test set (accuracy):**
+
+| Damage | Original EfficientNet | Robust EfficientNet | CLIP probe |
+|---|---|---|---|
+| JPEG quality 90 / 70 / 50 / 30 | 99.72 / 98.66 / 97.24 / 91.17% | 99.75 / 99.52 / 99.23 / 98.41% | 84.61 / 86.45 / 81.59 / 70.03% |
+| Blur σ 0.5 / 1 / 1.5 / 2 px | 99.83 / 55.03 / 50.00 / 50.00% | 99.87 / 99.65 / 99.02 / 97.68% | 93.88 / 91.55 / 86.09 / 77.11% |
+| Noise std 0.02 / 0.05 / 0.1 | 96.15 / 88.47 / 57.25% | 99.41 / 98.25 / 94.84% | 82.12 / 81.65 / 76.80% |
+| Downscale 0.75 / 0.5 / 0.25 | 75.34 / 50.01 / 50.00% | 99.72 / 99.37 / 96.28% | 92.05 / 89.78 / 77.57% |
+| **Worst case** | **50.0%** | **94.84%** (noise 0.1) | **70.0%** (JPEG 30) |
+
+Source: `reports/metrics/robustness.json`; figure: `reports/figures/robustness.png`.
+
+## 17.5 What This Teaches
+
+| Lesson | What it means |
+|---|---|
+| Shortcut learning | A model learns the easiest cue that works on its training data. Nothing in the original training discouraged relying on fine traces, so it did |
+| Augmentation encodes invariance | Training on damaged copies with the same label tells the model "this change must not change your answer" |
+| Test what users will send | Clean-test accuracy (99.9%) hid a model that fails on a one-pixel blur |
+| Honest limit | The test uses the same four damage types as training (at fixed levels inside the training ranges). It shows the model handles these damages, not that it handles every unseen kind |
+
+---
+
+# CHAPTER 18: FREQUENCY ANALYSIS — WHY BLUR BREAKS THE ORIGINAL MODEL
+
+## 18.1 Frequencies in an Image
+
+Any image can be written as a sum of waves of different fineness.
+
+| Frequency | What it is in a face photo |
+|---|---|
+| Low | Smooth changes: face shape, lighting, skin tone |
+| High | Fast changes: skin texture, hair strands, sharp edges, sensor noise, and generator traces |
+
+The 2D Fourier transform (computed with the FFT algorithm) measures how much of each wave an image contains.
+
+| Damage | Effect on frequencies |
+|---|---|
+| Blur | Removes high frequencies (a low-pass filter) |
+| Downscale | Removes high frequencies (they cannot fit in fewer pixels) |
+| JPEG | Drops fine detail inside each 8×8 block |
+| Noise | Adds random high-frequency energy |
+
+## 18.2 What We Measured (`src/frequency.py`)
+
+1. Take 2,000 real and 2,000 fake test faces (seed 42), in grayscale.
+2. For each face: 2D FFT, then magnitude, then log (so tiny and huge values both show). Average per class.
+3. **Radial profile:** average the spectrum over rings at the same distance from the centre. Distance from the centre is frequency; the direction is ignored. The corners are included, because fine diagonal detail lives there.
+4. Split the frequency axis into 6 equal bands, coarsest first, and take the mean of (fake − real) in each band.
+5. Repeat after a 1-pixel blur (σ = 1), the level where the original model fell to 55%.
+
+## 18.3 Results
+
+| Band (1 = coarsest, 6 = finest) | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Clean: fake − real | −0.031 | −0.064 | −0.067 | −0.066 | −0.075 | −0.057 |
+| Blurred: fake − real | −0.032 | −0.064 | −0.059 | −0.044 | −0.019 | −0.011 |
+
+What it means:
+
+- Fakes have slightly less energy than real photos at every frequency (all numbers are negative), and the gap is largest in the fine bands.
+- After blur, the finest band's gap shrinks from −0.057 to −0.011: **81% of it is gone**. The coarse bands barely change.
+- A model that relied on the fine-band gap loses its cue, which matches the collapse to 50%.
+- The robust model had to learn to also use the coarse differences, which blur leaves.
+
+Figure: `reports/figures/frequency_spectrum.png`. Numbers: `reports/metrics/frequency.json`.
+
+**Caveat:** this shows a difference in class averages, not proof of what the network looks at. It agrees with the robustness test and with Grad-CAM (Chapter 13): three different kinds of evidence pointing the same way.
+
+---
+
+# CHAPTER 19: FACE CROPPING FOR REAL-WORLD PHOTOS
+
+## 19.1 The Problem: Domain Shift
+
+Every image in the dataset is a 256×256 face crop, framed the same way. The real faces come from FFHQ (Flickr-Faces-HQ) and the fakes from StyleGAN; both are aligned face crops. A phone photo with a small face in one corner looks nothing like that, so a prediction on it is unreliable. "Domain shift" means the data at use time differs from the training data.
+
+The fix: find the face and crop it so it is framed like the training images.
+
+## 19.2 How It Works (`src/face_crop.py`)
+
+```mermaid
+flowchart LR
+    A[Photo] --> B[Shrink so the longest side ≤ 1024 px<br/>for speed]
+    B --> C[YuNet face detector]
+    C --> D{A face with<br/>confidence ≥ 0.7?}
+    D -- no --> E[Use the whole photo<br/>and tell the user]
+    D -- yes --> F[Square crop:<br/>side = 1.34 × face size<br/>face centre at 55% of the height]
+    F --> G[Keep the crop inside the photo]
+    G --> H[Resize to 256 px]
+```
+
+| Choice | Why |
+|---|---|
+| YuNet (`cv2.FaceDetectorYN`, a 232 KB model file in `saved_models/`) | A small, fast CNN face detector built into OpenCV. OpenCV 5 dropped the old Haar cascade detectors, and YuNet needs no extra package |
+| The most confident face | A photo can contain several faces; the app judges one |
+| Crop kept inside the photo | A crop past the edge would be filled with black, which the models never saw in training |
+
+## 19.3 How the Numbers Were Chosen
+
+They were measured, not guessed. We ran YuNet on 300 test faces and recorded how the dataset frames them:
+
+| Measure | Median | 10th–90th percentile |
+|---|---|---|
+| Image side ÷ face side | 1.34 | 1.24–1.47 |
+| Face centre (fraction of width, height) | 0.50, 0.55 | |
+
+Using those values frames a cropped face the way the dataset does, so the models see faces at the scale they learned. A test (`tests/test_face_crop.py`) places a dataset face inside a larger canvas, crops it back, and checks that the crop overlaps the original framing (IoU above 0.85). Our first guess, a fixed 25% margin, failed that test at 0.74: it framed faces 12% looser than the dataset.
+
+---
+
+# CHAPTER 20: COST AND SERVING
+
+## 20.1 What We Measured (`src/benchmark.py`)
+
+All on the same machine: GTX 1660 SUPER (6 GB, 125 W power limit), Windows 11, PyTorch 2.
+
+| | EfficientNet-B0 | EfficientNet-B0 (robust) | CLIP linear probe |
+|---|---|---|---|
+| Trained weights | 4,664,446 | 4,664,446 | 1,026 |
+| Total weights | 4,664,446 | 4,664,446 | 87,850,242 |
+| Training time | 65.3 min | 88.2 min | 7.5 min |
+| Training energy (upper estimate) | 0.136 kWh | 0.184 kWh | 0.016 kWh |
+| Weights file | 18.8 MB | 18.8 MB | 351.4 MB (trained part: 4 KB) |
+| GPU peak memory (batch 128) | 1,441 MB | 1,441 MB | 834 MB |
+| GPU time per image (batch 1) | 6.7 ms | 6.6 ms | 6.8 ms |
+| GPU throughput (batch 128) | 1,047 images/s | 1,048 images/s | 322 images/s |
+| CPU time per image | 13.7 ms | 13.0 ms | 29.8 ms |
+
+Numbers: `reports/metrics/benchmark.json`.
+
+## 20.2 How to Read It
+
+| Row | What it means |
+|---|---|
+| Energy | Training minutes ÷ 60 × 125 W ÷ 1000. An upper estimate: the GPU does not always draw its full limit, and the CPU and disk are not counted. 0.136 kWh is about a 1 kW kettle running for 8 minutes |
+| GPU time per image (batch 1) | One image at a time, like the app. All three are about 6.7 ms, because at batch 1 the GPU mostly waits on overhead (launching many small operations), not on arithmetic |
+| GPU throughput (batch 128) | Many images at once, like scanning a folder. Now the arithmetic shows: ViT-B/32 needs about 4.4 billion multiply-adds per image, EfficientNet-B0 about 0.39 billion. CLIP is 3.3× slower, not 11×, because EfficientNet's depthwise convolutions use the GPU less efficiently per multiply-add |
+| GPU memory | CLIP uses **less**: per layer it holds only 50 tokens × 768 numbers per image, while EfficientNet's early layers hold large 112×112 feature maps with expanded channels |
+| CPU time | On a CPU the operation count matters directly: CLIP is about 2× slower |
+| Weights file | CLIP's file holds the whole frozen encoder (351 MB). Only 4 KB is trained, so the probe alone could be shipped if the encoder is downloaded separately |
+
+## 20.3 Which Model to Deploy
+
+| Model | When to choose it |
+|---|---|
+| **Robust EfficientNet (recommended)** | Same serving cost as the original; at most 5.2 points lost under damage instead of 50; 5 more mistakes per 20,000 clean images |
+| Original EfficientNet | Only if every image is guaranteed clean and uncompressed, which is rarely true |
+| CLIP probe | When retraining must be very fast (7.5 min) or labelled data is scarce; lower accuracy and slower serving |
+
+---
+
+# CHAPTER 21: PROJECT SUMMARY
+
+## 21.1 What We Did
+
+```mermaid
+flowchart LR
+    D["Data<br/>140k faces, 100k/20k/20k split"] --> M1["EfficientNet-B0<br/>full fine-tuning"]
+    D --> M2["CLIP ViT-B/32<br/>linear probe"]
+    D --> M3["EfficientNet-B0 robust<br/>+ damage training"]
+    M1 --> E["Same test set<br/>20,000 images"]
+    M2 --> E
+    M3 --> E
+    E --> R["Robustness test<br/>JPEG, blur, noise, downscale"]
+    R --> F["Frequency analysis<br/>why blur breaks it"]
+    E --> G["Grad-CAM<br/>where it looks"]
+    E --> B["Benchmark<br/>cost and serving"]
+    M3 --> A["Streamlit app<br/>with face cropping"]
+```
+
+## 21.2 Key Results
+
+| | EfficientNet-B0 | EfficientNet-B0 (robust) | CLIP linear probe |
+|---|---|---|---|
+| Test accuracy | 99.935% | 99.910% | 94.575% |
+| Mistakes in 20,000 | 13 | 18 | 1,085 |
+| Fakes caught (recall) | 99.90% | 99.95% | 94.75% |
+| ROC-AUC | 0.999999 | 0.9999 | 0.9878 |
+| Worst case under damage | 50.0% | 94.84% | 70.0% |
+| Training time | 65.3 min | 88.2 min | 7.5 min |
+| GPU throughput | 1,047 images/s | 1,048 images/s | 322 images/s |
+
+## 21.3 Project Structure
 
 ```
 deepfake-detector/
 ├── src/
 │   ├── models/
-│   │   └── efficientnet.py    ← Model architecture
+│   │   ├── efficientnet.py    ← EfficientNet-B0 + custom head
+│   │   └── clip_probe.py      ← frozen CLIP + linear layer
 │   ├── utils/
-│   │   ├── helpers.py         ← Seeds, checkpoints, early stopping
-│   │   └── metrics.py         ← Evaluation metrics & plots
-│   ├── config.py              ← All hyperparameters
-│   ├── dataset.py             ← Data loading & augmentation
-│   ├── train.py               ← Training script
-│   ├── evaluate.py            ← Evaluation script
-│   ├── predict.py             ← Inference script
-│   └── gradcam.py             ← Explainability
-├── app/
-│   └── streamlit_app.py       ← Web application
-├── data/processed/            ← Train/Val/Test images
-├── saved_models/              ← Trained weights (.pth)
-├── experiments/               ← Training curves & history
-├── reports/                   ← Confusion matrix, ROC, metrics
-├── docs/                      ← This documentation
-├── requirements.txt           ← Python dependencies
-└── README.md                  ← Project overview
+│   │   ├── helpers.py         ← seeds, checkpoints, early stopping
+│   │   └── metrics.py         ← metrics and plots
+│   ├── config.py              ← every setting, in one place
+│   ├── dataset.py             ← data loading and augmentation
+│   ├── degradations.py        ← JPEG, blur, noise, downscale
+│   ├── train.py               ← trains both EfficientNets
+│   ├── train_clip.py          ← trains the CLIP probe
+│   ├── evaluate.py            ← test-set metrics and predictions
+│   ├── robustness.py          ← damaged test set
+│   ├── frequency.py           ← Fourier analysis
+│   ├── benchmark.py           ← cost and speed
+│   ├── comparison.py          ← the side-by-side table
+│   ├── face_crop.py           ← YuNet face cropping
+│   ├── gradcam.py             ← explainability
+│   ├── predict.py             ← command-line prediction
+│   └── slides.py              ← slide helpers for create_ppt.py
+├── app/streamlit_app.py       ← web app
+├── notebooks/deepfake_analysis.ipynb ← end-to-end walkthrough
+├── tests/                     ← pytest suite
+├── create_ppt.py              ← builds the slide deck
+├── saved_models/              ← trained weights (.pth) and the face detector
+├── experiments/               ← training logs and curves
+├── reports/                   ← RESULTS.md, figures, metrics (JSON)
+└── docs/                      ← this documentation
 ```
 
-## 15.4 Commands Reference
+## 21.4 Commands
 
 ```bash
-# Train the model
-python src/train.py --model efficientnet --epochs 10
+# Train
+python src/train.py --model efficientnet
+python src/train.py --model efficientnet_robust
+python src/train_clip.py
 
-# Resume training
-python src/train.py --model efficientnet --epochs 10 --resume
-
-# Evaluate on test set
+# Test, damage test, frequency analysis, benchmark
 python src/evaluate.py --model efficientnet
+python src/robustness.py
+python src/frequency.py
+python src/benchmark.py
 
-# Predict single image
-python src/predict.py --image path/to/face.jpg --model efficientnet
+# Explain and predict
+python src/gradcam.py --image path/to/face.jpg --model efficientnet_robust
+python src/predict.py --image path/to/face.jpg --model efficientnet_robust
 
-# Predict folder of images
-python src/predict.py --folder path/to/images/ --model efficientnet
-
-# Generate Grad-CAM
-python src/gradcam.py --image path/to/face.jpg --model efficientnet
-
-# Run web app
+# Slides, app, tests
+python create_ppt.py
 streamlit run app/streamlit_app.py
+python -m pytest -q
 ```
+
+## 21.5 References
+
+- Tan & Le (2019). EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks. ICML.
+- Dosovitskiy et al. (2021). An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale. ICLR.
+- Radford et al. (2021). Learning Transferable Visual Models From Natural Language Supervision (CLIP). ICML.
+- Ojha, Li & Lee (2023). Towards Universal Fake Image Detectors that Generalize Across Generative Models. CVPR.
+- Kumar et al. (2022). Fine-Tuning can Distort Pretrained Features and Underperform Out-of-Distribution. ICLR.
+- Wortsman et al. (2022). Robust Fine-Tuning of Zero-Shot Models (WiSE-FT). CVPR.
+- Hu et al. (2022). LoRA: Low-Rank Adaptation of Large Language Models. ICLR.
+- Houlsby et al. (2019). Parameter-Efficient Transfer Learning for NLP (adapters). ICML.
+- Gao et al. (2021). CLIP-Adapter: Better Vision-Language Models with Feature Adapters. arXiv.
+- Jia et al. (2022). Visual Prompt Tuning. ECCV.
+- Zhou et al. (2022). Learning to Prompt for Vision-Language Models (CoOp). IJCV.
+- Selvaraju et al. (2017). Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization. ICCV.
+- Wu et al. (2023). YuNet: A Tiny Millisecond-level Face Detector. Machine Intelligence Research.
+- Karras, Laine & Aila (2019). A Style-Based Generator Architecture for Generative Adversarial Networks (StyleGAN, FFHQ). CVPR.
 
 ---
 
-*End of Technical Deep Dive - Complete project documentation for PPT preparation*
+*End of Technical Deep Dive*
