@@ -39,16 +39,9 @@ METRICS_DIR = REPORTS_DIR / "metrics"
 
 # Image settings
 IMAGE_SIZE = 224  # Input size for models (224x224)
-NUM_CHANNELS = 3  # RGB images
-
-# Dataset split ratios
-TRAIN_RATIO = 0.70
-VAL_RATIO = 0.15
-TEST_RATIO = 0.15
 
 # Class names (ImageFolder uses alphabetical order: fake=0, real=1)
 CLASS_NAMES = ['fake', 'real']
-NUM_CLASSES = 2
 
 # =============================================================================
 # MODEL CONFIGURATION
@@ -61,24 +54,12 @@ MODEL_DISPLAY_NAMES = {
     'clip': 'CLIP linear probe',
 }
 
-# Available models
-AVAILABLE_MODELS = ['efficientnet_b0']
-
-# Model-specific settings
-MODEL_CONFIG = {
-    'efficientnet_b0': {
-        'name': 'EfficientNet-B0',
-        'pretrained': True,
-        'num_features': 1280,  # EfficientNet-B0 output features
-    },
-}
-
 # =============================================================================
 # TRAINING CONFIGURATION
 # =============================================================================
 
 # Training hyperparameters
-BATCH_SIZE = 32         # MPS (Apple Silicon) handles 32 well
+BATCH_SIZE = 32         # Fits a 6 GB GPU; kept from the first run for comparable results
 NUM_EPOCHS = 20         # Max epochs (early stopping will cut short)
 LEARNING_RATE = 1e-3    # Phase 1: Higher LR for frozen backbone
 WEIGHT_DECAY = 1e-4     # L2 regularization to prevent overfitting
@@ -94,7 +75,6 @@ EARLY_STOPPING_MIN_DELTA = 0.001  # Minimum improvement to count
 
 # Fine-tuning settings (for transfer learning)
 FREEZE_BACKBONE_EPOCHS = 3  # Phase 1: 3 epochs with frozen backbone
-UNFREEZE_LAYERS = 30        # Layers to unfreeze in phase 2
 FINE_TUNE_LR = 1e-4         # Phase 2: Lower LR for fine-tuning full model
 
 # =============================================================================
@@ -135,20 +115,8 @@ DEVICE = torch.device('cuda' if torch.cuda.is_available() else
                       'mps' if torch.backends.mps.is_available() else 'cpu')
 
 # DataLoader settings
-NUM_WORKERS = 4           # Parallel data loading (4 is optimal for MacBook)
+NUM_WORKERS = 4           # Parallel image loading processes
 PIN_MEMORY = DEVICE.type == 'cuda'  # Faster CPU-to-GPU copies; only CUDA supports it
-
-# =============================================================================
-# LOGGING CONFIGURATION
-# =============================================================================
-
-# Logging
-LOG_INTERVAL = 10  # Log every N batches
-SAVE_CHECKPOINT_EVERY = 1  # Save checkpoint every N epochs
-
-# Tensorboard
-USE_TENSORBOARD = True
-TENSORBOARD_LOG_DIR = EXPERIMENTS_DIR / "tensorboard"
 
 # =============================================================================
 # INFERENCE CONFIGURATION
@@ -156,51 +124,3 @@ TENSORBOARD_LOG_DIR = EXPERIMENTS_DIR / "tensorboard"
 
 # Prediction threshold
 PREDICTION_THRESHOLD = 0.5  # Probability threshold for "fake" classification
-
-# Grad-CAM settings
-GRADCAM_TARGET_LAYER = {
-    'efficientnet_b0': 'features.8',  # Last MBConv block
-}
-
-# =============================================================================
-# HELPER FUNCTIONS
-# =============================================================================
-
-def create_directories():
-    """Create all necessary directories if they don't exist."""
-    directories = [
-        RAW_DATA_DIR / "real",
-        RAW_DATA_DIR / "fake",
-        TRAIN_DIR / "real",
-        TRAIN_DIR / "fake",
-        VAL_DIR / "real",
-        VAL_DIR / "fake",
-        TEST_DIR / "real",
-        TEST_DIR / "fake",
-        SAVED_MODELS_DIR,
-        EXPERIMENTS_DIR / "efficientnet_b0",
-        FIGURES_DIR,
-        METRICS_DIR,
-    ]
-    
-    for directory in directories:
-        directory.mkdir(parents=True, exist_ok=True)
-        
-    print(f"✓ All directories created/verified")
-
-def print_config():
-    """Print current configuration."""
-    print("=" * 60)
-    print("DEEPFAKE DETECTOR CONFIGURATION")
-    print("=" * 60)
-    print(f"Device: {DEVICE}")
-    print(f"Image Size: {IMAGE_SIZE}x{IMAGE_SIZE}")
-    print(f"Batch Size: {BATCH_SIZE}")
-    print(f"Learning Rate: {LEARNING_RATE}")
-    print(f"Epochs: {NUM_EPOCHS}")
-    print(f"Data Split: {TRAIN_RATIO:.0%}/{VAL_RATIO:.0%}/{TEST_RATIO:.0%}")
-    print("=" * 60)
-
-if __name__ == "__main__":
-    create_directories()
-    print_config()
