@@ -1,0 +1,41 @@
+{
+  "efficientnet": {
+    "total_params": 4664446,
+    "trained_params": 4664446,
+    "checkpoint_mb": 56.469626,
+    "weights_mb": 18.82624,
+    "trained_weights_mb": 18.657784,
+    "gpu_peak_memory_mb": 1440.90624,
+    "gpu_latency_ms": 6.724732000002405,
+    "gpu_throughput_images_per_s": 1047.2157682560212,
+    "cpu_latency_ms": 13.664429999880667,
+    "training_minutes": 65.3,
+    "training_energy_kwh": 0.13604166666666667
+  },
+  "efficientnet_robust": {
+    "total_params": 4664446,
+    "trained_params": 4664446,
+    "checkpoint_mb": 56.477357,
+    "weights_mb": 18.82624,
+    "trained_weights_mb": 18.657784,
+    "gpu_peak_memory_mb": 1440.90624,
+    "gpu_latency_ms": 6.56396099999256,
+    "gpu_throughput_images_per_s": 1047.6541876862836,
+    "cpu_latency_ms": 12.981519999993907,
+    "training_minutes": 88.2,
+    "training_energy_kwh": 0.18375
+  },
+  "clip": {
+    "total_params": 87850242,
+    "trained_params": 1026,
+    "checkpoint_mb": 351.476363,
+    "weights_mb": 351.400968,
+    "trained_weights_mb": 0.004104,
+    "gpu_peak_memory_mb": 834.369024,
+    "gpu_latency_ms": 6.7918960000315565,
+    "gpu_throughput_images_per_s": 322.3487782552569,
+    "cpu_latency_ms": 29.843069999878935,
+    "training_minutes": 7.5,
+    "training_energy_kwh": 0.015625
+  }
+}

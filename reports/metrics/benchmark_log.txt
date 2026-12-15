@@ -1,0 +1,60 @@
+Checkpoint loaded: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth
+  Epoch: 10
+  Val Acc: 0.99935
+Total parameters: 4,664,446
+Trainable parameters: 4,664,446
+Non-trainable parameters: 0
+Checkpoint loaded: E:\deepfake\deepfake-detector\saved_models\efficientnet_robust_best.pth
+  Epoch: 9
+  Val Acc: 0.9992
+Total parameters: 4,664,446
+Trainable parameters: 4,664,446
+Non-trainable parameters: 0
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Checkpoint loaded: E:\deepfake\deepfake-detector\saved_models\clip_best.pth
+  Epoch: 150
+  Val Acc: 0.94695
+Total parameters: 87,850,242
+Trainable parameters: 1,026
+Non-trainable parameters: 87,849,216
+
+EfficientNet-B0
+  total_params                 4664446
+  trained_params               4664446
+  checkpoint_mb                56.47
+  weights_mb                   18.826
+  trained_weights_mb           18.658
+  gpu_peak_memory_mb           1440.906
+  gpu_latency_ms               6.725
+  gpu_throughput_images_per_s  1047.216
+  cpu_latency_ms               13.664
+  training_minutes             65.3
+  training_energy_kwh          0.136
+
+EfficientNet-B0 (robust)
+  total_params                 4664446
+  trained_params               4664446
+  checkpoint_mb                56.477
+  weights_mb                   18.826
+  trained_weights_mb           18.658
+  gpu_peak_memory_mb           1440.906
+  gpu_latency_ms               6.564
+  gpu_throughput_images_per_s  1047.654
+  cpu_latency_ms               12.982
+  training_minutes             88.2
+  training_energy_kwh          0.184
+
+CLIP linear probe
+  total_params                 87850242
+  trained_params               1026
+  checkpoint_mb                351.476
+  weights_mb                   351.401
+  trained_weights_mb           0.004
+  gpu_peak_memory_mb           834.369
+  gpu_latency_ms               6.792
+  gpu_throughput_images_per_s  322.349
+  cpu_latency_ms               29.843
+  training_minutes             7.5
+  training_energy_kwh          0.016
+
+Saved to: E:\deepfake\deepfake-detector\reports\metrics\benchmark.json

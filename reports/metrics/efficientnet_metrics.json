@@ -6,5 +6,5 @@
   "roc_auc": 0.9999990400000001,
   "total_params": 4664446,
   "trained_params": 4664446,
-  "latency_ms": 5.770267999978387
+  "latency_ms": 7.018954000013764
 }

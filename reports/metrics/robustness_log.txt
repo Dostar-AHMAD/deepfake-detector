@@ -37,3 +37,20 @@ clip: clean accuracy 0.9457
   downscale 0.5   accuracy 0.8978 | fakes caught 0.8834 | ROC-AUC 0.9628
   downscale 0.25  accuracy 0.7757 | fakes caught 0.6151 | ROC-AUC 0.9110
 Robustness figure saved to: E:\deepfake\deepfake-detector\reports\figures\robustness.png
+
+=== 15 December: robust model (efficientnet_robust) ===
+efficientnet_robust: clean accuracy 0.9991
+  jpeg      90    accuracy 0.9975 | fakes caught 0.9995 | ROC-AUC 0.9999
+  jpeg      70    accuracy 0.9952 | fakes caught 0.9982 | ROC-AUC 0.9999
+  jpeg      50    accuracy 0.9923 | fakes caught 0.9968 | ROC-AUC 0.9996
+  jpeg      30    accuracy 0.9841 | fakes caught 0.9902 | ROC-AUC 0.9989
+  blur      0.5   accuracy 0.9987 | fakes caught 0.9991 | ROC-AUC 0.9999
+  blur      1.0   accuracy 0.9965 | fakes caught 0.9969 | ROC-AUC 0.9998
+  blur      1.5   accuracy 0.9901 | fakes caught 0.9880 | ROC-AUC 0.9993
+  blur      2.0   accuracy 0.9768 | fakes caught 0.9654 | ROC-AUC 0.9977
+  noise     0.02  accuracy 0.9940 | fakes caught 0.9984 | ROC-AUC 0.9997
+  noise     0.05  accuracy 0.9825 | fakes caught 0.9910 | ROC-AUC 0.9987
+  noise     0.1   accuracy 0.9484 | fakes caught 0.9830 | ROC-AUC 0.9933
+  downscale 0.75  accuracy 0.9972 | fakes caught 0.9981 | ROC-AUC 0.9999
+  downscale 0.5   accuracy 0.9937 | fakes caught 0.9934 | ROC-AUC 0.9997
+  downscale 0.25  accuracy 0.9628 | fakes caught 0.9437 | ROC-AUC 0.9949
