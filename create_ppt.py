@@ -102,7 +102,7 @@ def slide_data(presentation, data):
     add_title(slide, '140,000 aligned faces, half of them generated', 'Data')
     for index, (value, label, color) in enumerate([
             ('70,000', 'real faces, FFHQ (Flickr photos)', REAL), ('70,000', 'fake faces, made by StyleGAN', FAKE),
-            ('100k / 20k / 20k', 'train / validation / test, each half real', TEXT), ('256 px', 'aligned, cropped faces; models see 224 × 224', TEXT)]):
+            ('100k', 'training faces; 20k validation, 20k test; each half real', TEXT), ('256 px', 'aligned, cropped faces; models see 224 × 224', TEXT)]):
         add_stat(slide, MARGIN + index * 3.05, CONTENT_TOP, 2.9, value, label, color=color, value_size=34)
     add_picture(slide, FIGURES_DIR / 'augmentation_preview.png', MARGIN, 3.45, FULL_WIDTH, 3.45,
                 'One training face with standard augmentation (top row) and with damage for the robust model (bottom row)')
@@ -129,7 +129,7 @@ def slide_models(presentation, data):
         add_card(slide, x, CONTENT_TOP, card_width, 4.9)
         model_dot(slide, name, x + 0.3, CONTENT_TOP + 0.38)
         add_text(slide, role.upper(), x + 0.65, CONTENT_TOP + 0.33, card_width - 0.9, 0.35, size=13, bold=True, color=MUTED)
-        add_text(slide, NAMES[name], x + 0.3, CONTENT_TOP + 0.75, card_width - 0.6, 0.5, size=22, bold=True, font='Cambria')
+        add_text(slide, NAMES[name], x + 0.3, CONTENT_TOP + 0.75, card_width - 0.6, 0.5, size=20, bold=True, font='Cambria')
         add_text(slide, points, x + 0.3, CONTENT_TOP + 1.4, card_width - 0.6, 2.2, size=15, bullets=True, space_after=8)
         metrics = data['results'][name]['metrics']
         add_stat(slide, x + 0.3, CONTENT_TOP + 3.45, card_width - 0.6, f"{metrics['trained_params']:,}",
@@ -209,7 +209,7 @@ def slide_test_results(presentation, data):
         model_dot(slide, name, x, CONTENT_TOP + 0.2)
         add_text(slide, NAMES[name], x + 0.35, CONTENT_TOP + 0.12, column_width - 0.35, 0.4, size=16, bold=True)
         add_stat(slide, x, CONTENT_TOP + 0.5, column_width, percent(result['metrics']['accuracy'], 2),
-                 f"{result['mistakes']:,} mistakes out of 20,000  ·  ROC-AUC {result['metrics']['roc_auc']:.4f}",
+                 f"{result['mistakes']:,} mistakes in 20,000 · ROC-AUC {result['metrics']['roc_auc']:.4f}",
                  color=MODEL_COLORS[name])
         add_picture(slide, FIGURES_DIR / f'{name}_confusion_matrix.png', x, 3.75, column_width, 3.25,
                     f'Confusion matrix of {NAMES[name]} on the test set')
@@ -236,8 +236,9 @@ def slide_cost(presentation, data):
     rows = comparison_rows(data['results'])[QUALITY_MEASURES:]
     slide = comparison_table_slide(presentation, data, 'Cost: training effort and serving', rows, (
         'Training: CLIP trains about four and a half thousand times fewer weights and finishes far sooner. Serving: '
-        'CLIP must still run its large frozen encoder, so it is bigger and uses more memory per image; EfficientNet '
-        'is small enough to run on a CPU. Energy figures are upper bounds.'))
+        'CLIP must still run its whole frozen encoder, so its file is about 19 times bigger and it is about 3 times '
+        'slower on a full GPU batch and 2 times slower on a CPU. It does use less GPU memory, because a transformer '
+        'holds only 50 tokens per layer. EfficientNet is small and fast enough for a CPU. Energy figures are upper bounds.'))
     return slide
 
 
@@ -247,7 +248,7 @@ def slide_robustness(presentation, data):
         'damage during training. The specialist collapses to coin-flip level under blur and downscaling while CLIP '
         'declines gradually. JPEG hurts CLIP more. The orange line is the fix, covered two slides later.'))
     add_title(slide, 'Near-perfect is not robust', 'Robustness')
-    chart_width = 4.75
+    chart_width = 4.5
     for index, (kind, label) in enumerate([('blur', 'Blur (sigma, px)'), ('downscale', 'Downscale (factor)')]):
         levels = [entry['level'] for entry in data['robustness'][MODELS[0]][kind]]
         add_chart(slide, XL_CHART_TYPE.LINE_MARKERS, ['none'] + [f'{level:g}' for level in levels],
@@ -286,7 +287,8 @@ def slide_frequency(presentation, data):
         [('Negative everywhere: ', {'bold': True}), ('generated faces carry less energy than real photos.', {})],
         [('Coarse bands: ', {'bold': True}), ('blur changes nothing.', {})],
         [('Finest band: ', {'bold': True}),
-         (f'the gap shrinks from {finest_clean:.3f} to {finest_blurred:.3f}, '
+         # A true minus sign (U+2212) cannot be split from its number at a line break
+         (f"the gap shrinks from {finest_clean:.3f} to {finest_blurred:.3f}, ".replace('-', '\u2212') +
           f'{(1 - finest_blurred / finest_clean):.0%} of it gone.', {})],
         [('So: ', {'bold': True, 'color': FAKE}), ('a detector that leans on fine detail loses its clue when the image is blurred or shrunk.', {})],
     ], 8.4, CONTENT_TOP + 0.3, 4.3, 4.9, size=16, space_after=14)
@@ -299,7 +301,8 @@ def slide_fix(presentation, data):
     slide = new_slide(presentation, notes=(
         'Same network, same recipe; only difference: half of its training images were damaged at random levels. '
         'Read the bars pairwise. Be honest about the caveat: it saw the same kinds of damage the test uses, so this '
-        'proves the weakness is fixable, not that the model is robust to every possible damage.'))
+        'proves the weakness is fixable, not that the model is robust to every possible damage. It also beats CLIP '
+        'at every damage level.'))
     cases = [('clean', None, 'clean'), ('jpeg', 30, 'JPEG 30'), ('blur', 1.0, 'blur 1'), ('blur', 2.0, 'blur 2'),
              ('noise', 0.1, 'noise 0.1'), ('downscale', 0.5, 'down 0.5'), ('downscale', 0.25, 'down 0.25')]
     original = [accuracy_at(data, 'efficientnet', kind, level) for kind, level, _ in cases]
@@ -397,7 +400,8 @@ def slide_conclusion(presentation, data):
     slide = new_slide(presentation, dark=True, notes=(
         'Answer the two questions directly. One: yes on this benchmark, almost perfectly. Two: it depends on what '
         'matters. The specialist is most accurate, the foundation model is far cheaper to train, and clean accuracy '
-        'alone hid a serious weakness that training on damaged images largely fixes.'))
+        'alone hid a serious weakness that training on damaged images nearly removes: the robust model beats CLIP '
+        'at every damage level, at the same serving cost as the original.'))
     add_title(slide, 'Conclusion', 'Conclusion', dark=True)
     best_clean = max(MODELS, key=lambda name: results[name]['metrics']['accuracy'])
     best_worst = max(MODELS, key=lambda name: results[name]['worst_robustness'][2])
@@ -415,10 +419,11 @@ def slide_conclusion(presentation, data):
         [('1  ', {'bold': True, 'color': HIGHLIGHT}),
          ('On this benchmark a fine-tuned specialist separates real from StyleGAN faces almost perfectly.', {})],
         [('2  ', {'bold': True, 'color': HIGHLIGHT}),
-         ('Clean accuracy hid a fragile clue: fine detail that blur and downscaling remove. '
-          'Training on damaged images fixes much of it at no serving cost.', {})],
+         ('Clean accuracy hid a fragile clue: fine detail that blur and downscaling remove. Training on damaged '
+          f"images fixes nearly all of it (worst case {percent(results['efficientnet_robust']['worst_robustness'][2])}) "
+          'at no extra serving cost.', {})],
         [('3  ', {'bold': True, 'color': HIGHLIGHT}),
-         ('The foundation model is less accurate but thousands of times cheaper to train, and degrades gradually.', {})],
+         ('The foundation model trains thousands of times fewer weights, but is less accurate, clean or damaged.', {})],
     ], MARGIN, 4.15, FULL_WIDTH, 2.9, size=19, color=WHITE, space_after=14)
 
 

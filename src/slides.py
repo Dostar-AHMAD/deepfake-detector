@@ -5,7 +5,7 @@ text, pictures, cards, stat callouts, tables and native charts.
 
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_TICK_LABEL_POSITION
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
@@ -181,8 +181,13 @@ def add_chart(slide, chart_type, categories, series, x, y, w, h, title, colors, 
             plot_series.marker.format.line.color.rgb = rgb(color)
             plot_series.smooth = False
         else:
+            plot_series.invert_if_negative = False  # PowerPoint otherwise draws negative bars white
             plot_series.format.fill.solid()
             plot_series.format.fill.fore_color.rgb = rgb(color)
+    if chart_type not in (XL_CHART_TYPE.LINE_MARKERS, XL_CHART_TYPE.LINE):
+        chart.plots[0].gap_width = 60  # wide enough bars for their value labels
+    # Category labels at the bottom edge, not on the zero line, which sits at the top for negative values
+    chart.category_axis.tick_label_position = XL_TICK_LABEL_POSITION.LOW
     if labels:
         plot = chart.plots[0]
         plot.has_data_labels = True
