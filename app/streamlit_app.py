@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 sys.path.append(str(Path(__file__).parent.parent))
 
@@ -95,6 +95,11 @@ def gradcam_overlay(model, model_name, image):
     return Image.fromarray((blended * 255).astype(np.uint8))
 
 
+def open_image(source):
+    """Open a photo upright: phones often store portrait shots sideways with an EXIF rotation tag."""
+    return ImageOps.exif_transpose(Image.open(source))
+
+
 def choose_image():
     """Image from the test-set samples or an upload, face-cropped and resized to the dataset's 256 px."""
     samples = sample_test_images()
@@ -105,13 +110,13 @@ def choose_image():
         index = st.selectbox('Sample', range(len(samples)),
                              format_func=lambda i: f'{samples[i][0].title()} face #{i % SAMPLES_PER_CLASS + 1}')
         true_label, path = samples[index]
-        image = Image.open(path)
+        image = open_image(path)
     else:
         upload = st.file_uploader('Face photo', type=['jpg', 'jpeg', 'png', 'webp'])
         if upload is None:
             st.info('Upload a photo with one clearly visible face.')
             return None, None
-        image = Image.open(upload)
+        image = open_image(upload)
 
     if st.toggle('Crop to the face first', value=True,
                  help='The models were trained on tightly cropped faces, like the test-set samples.'):

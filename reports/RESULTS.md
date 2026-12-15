@@ -10,7 +10,7 @@ All numbers below are read from files this repo produces (paths given in each se
 | Which model is most accurate on clean test images? | **EfficientNet-B0: 99.935%**, robust EfficientNet 99.910%, CLIP 94.575% (13, 18 and 1,085 mistakes out of 20,000) |
 | Which is cheapest to train? | **CLIP**: 1,026 trained weights and 7.5 minutes, against 4.66 million weights and 65 minutes (88 for the robust model) |
 | Which holds up when images are damaged? | **Robust EfficientNet**: never below 94.8% at any tested level. The original EfficientNet drops to coin-flip level with a 1.5 px blur or at half resolution; CLIP declines gradually to 70.0% |
-| Why does the original fail? | A Fourier analysis shows real and fake faces differ most in the finest detail; a 1 px blur removes 81% of that difference (section 6) |
+| Why does the original fail? | A Fourier analysis shows the largest real-vs-fake gap in the fine-detail bands (band 5 of 6); a 1 px blur removes 75-81% of the gap in the two finest bands (section 6) |
 | Which is cheapest to serve? | **EfficientNet** (either): 1,047 images/s against CLIP's 322 on the GPU, 13 ms against 30 ms per image on the CPU, 18.8 MB against 351 MB of weights (section 8) |
 | Main lesson | Near-perfect accuracy on a clean benchmark is not a robust detector. Training on damaged images fixes nearly all of the weakness at the same serving cost |
 
@@ -240,8 +240,8 @@ Results: `reports/metrics/frequency.json`, figure: `reports/figures/frequency_sp
 
 | Observation | What it means |
 |---|---|
-| Fakes have less energy than real faces in every band, most in the fine bands | StyleGAN reproduces the face but not all of a camera photo's fine texture (as Durall et al., CVPR 2020, report for GANs) |
-| A 1 px blur shrinks the finest-band gap from -0.057 to -0.011 (81% gone) and leaves the coarse bands unchanged | Blur erases exactly the difference the original EfficientNet relied on, which explains its collapse to 50% |
+| Fakes have less energy than real faces in every band; the gap peaks in band 5 (-0.075) | StyleGAN reproduces the face but not all of a camera photo's fine texture (as Durall et al., CVPR 2020, report for GANs) |
+| A 1 px blur shrinks the gap in band 5 from -0.075 to -0.019 (75% gone) and in band 6 from -0.057 to -0.011 (81% gone), and leaves the coarse bands unchanged | Blur erases exactly the difference the original EfficientNet relied on, which explains its collapse to 50% |
 | This is a difference in class averages | It agrees with the robustness test and Grad-CAM, but does not prove what the network looks at |
 
 ## 7. The fix: robust EfficientNet
@@ -268,6 +268,8 @@ random damage first (`RandomDegradation`, `src/degradations.py`), following Wang
 
 The robust model saw the same kinds of damage that it is tested on (at random levels), so this shows the weakness can
 be fixed, not robustness to damage it has never seen (section 10).
+
+**Known flaw in this run:** the 4 data-loading workers each held a copy of the damage transform's random generator in the same state, so they drew the same damage sequence. The model therefore saw about a quarter as many distinct damages as intended, and the damage draws did not follow seed 42. A final code review found this; `src/degradations.py` now draws from each worker's own seed (`test_random_degradation_follows_each_workers_seed`). The reported model was trained before the fix; retraining would give it more varied damage and is not expected to change the conclusion.
 
 ## 8. Cost and serving
 
@@ -324,6 +326,7 @@ The scale fix is the most likely cause of the gain, but it was not tested in iso
 | Faces in the dataset are already aligned and cropped | Real photos need face detection and cropping before the model sees them |
 | One training run per model (seed 42), no error bars | Very small differences (e.g. 99.90% vs 99.94% between epochs) may be run-to-run noise |
 | CLIP model is the small ViT-B/32 with one linear layer | The original paper used the larger ViT-L/14; a bigger encoder may close part of the gap |
+| The robust model's damage draws were repeated across the 4 data-loading workers (fixed in code after training, section 7) | It saw less varied damage than designed, and its run is not exactly repeatable from seed 42 |
 | The robust model was trained on the same four kinds of damage it is tested on | It shows the weakness can be fixed, not robustness to unseen damage; holding one kind out of training would test that |
 | Speed excludes loading and resizing the image | Real end-to-end time per image is higher |
 

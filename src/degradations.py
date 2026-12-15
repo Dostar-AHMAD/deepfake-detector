@@ -52,19 +52,22 @@ class RandomDegradation:
 
     def __init__(self, settings=DEGRADATION_AUGMENTATION, seed=None):
         self.settings = settings
-        self.rng = random.Random(seed)
+        # Unseeded, draw from the global `random`: DataLoader seeds it per worker, whereas a private
+        # Random would be copied into every worker in the same state and repeat the same draws.
+        self.rng = random.Random(seed) if seed is not None else None
 
     def __call__(self, image):
-        if self.rng.random() >= self.settings['probability']:
+        rng = self.rng or random
+        if rng.random() >= self.settings['probability']:
             return image
         kinds = [kind for kind in ('jpeg_quality', 'blur_sigma', 'noise_std', 'downscale_factor') if kind in self.settings]
-        kind = self.rng.choice(kinds)
+        kind = rng.choice(kinds)
         low, high = self.settings[kind]
         if kind == 'jpeg_quality':
-            return jpeg_compress(self.rng.randint(low, high), image)
-        level = self.rng.uniform(low, high)
+            return jpeg_compress(rng.randint(low, high), image)
+        level = rng.uniform(low, high)
         if kind == 'blur_sigma':
             return gaussian_blur(level, image)
         if kind == 'noise_std':
-            return gaussian_noise(level, image, seed=self.rng.getrandbits(32))
+            return gaussian_noise(level, image, seed=rng.getrandbits(32))
         return downscale(level, image)

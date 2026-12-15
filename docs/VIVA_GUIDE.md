@@ -232,7 +232,7 @@ weights into a model with plain GELU gives slightly wrong features, so I load th
 ### Robustness and the frequency analysis
 
 **Why does blur break EfficientNet but JPEG much less?**
-The Fourier analysis shows fakes differ from real faces most in the finest detail. Blur and downscaling remove fine
+The Fourier analysis shows the largest real-vs-fake gap in the fine-detail bands (band 5 of 6). Blur and downscaling remove fine
 detail; moderate JPEG keeps more of it. EfficientNet learned to rely on that fine detail.
 
 **Why is CLIP more robust than the original EfficientNet?**
@@ -263,6 +263,13 @@ of 10) but flags more real faces (13 instead of 3). In return, the worst case un
 **Is it really robust, or did it just see the test damage?**
 It saw the same kinds of damage (at random levels), so the result shows the weakness is fixable, not robustness to
 damage it has never seen. A stronger test would hold one kind out of training; that is listed as future work.
+
+**Did you find any bugs in your own pipeline?**
+Yes. A final code review found that the 4 data-loading workers each copied the damage transform's random generator in
+the same state, so they all drew the same damage sequence: the robust model saw about a quarter as many distinct
+damages as designed. I fixed it with a test (each worker now uses its own seed). The reported model was trained before
+the fix and still reaches a 94.8% worst case; retraining would only add variety. Say this openly: finding and
+testing your own bugs is part of the work.
 
 ### Explainability
 

@@ -24,7 +24,7 @@ the first EfficientNet-B0 on the same dataset.
 | Weights file | 18.8 MB | 18.8 MB | 351.4 MB |
 
 **Main lesson:** near-perfect accuracy on clean images is not robustness. The original EfficientNet relies on fine
-pixel detail, which a Fourier analysis shows is exactly where real and generated faces differ most and exactly what
+pixel detail: a Fourier analysis shows the largest real-vs-generated gap sits in the fine-detail bands, exactly what
 blur and downscaling remove. Training on damaged images fixes nearly all of it: the robust model keeps 99.91% on
 clean images and never drops below 94.8%, beating CLIP at every damage level, at the same serving cost.
 

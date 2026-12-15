@@ -423,7 +423,7 @@ def slide_conclusion(presentation, data):
           f"images fixes nearly all of it (worst case {percent(results['efficientnet_robust']['worst_robustness'][2])}) "
           'at no extra serving cost.', {})],
         [('3  ', {'bold': True, 'color': HIGHLIGHT}),
-         ('The foundation model trains thousands of times fewer weights, but is less accurate, clean or damaged.', {})],
+         ('The foundation model trains thousands of times fewer weights and degrades gradually, but the robust specialist beats it everywhere.', {})],
     ], MARGIN, 4.15, FULL_WIDTH, 2.9, size=19, color=WHITE, space_after=14)
 
 

@@ -3143,6 +3143,8 @@ The settings live in one place: `DEGRADATION_AUGMENTATION` in `src/config.py`.
 
 The extra time comes from JPEG encoding and blurring on the CPU, plus a slow first epoch while the hard disk was not yet cached.
 
+**A bug found after training.** Windows data loading runs 4 worker processes, each with its own copy of the transform. The first version kept a private random generator inside `RandomDegradation`; every worker got a copy in the same state, so all four drew the same damage sequence. The model saw about a quarter as many distinct damages as intended, and the noise patterns repeated. PyTorch gives each worker a different seed for Python's global `random`, so the fix is to draw from that (`src/degradations.py`, tested by `test_random_degradation_follows_each_workers_seed`). The reported robust model was trained before the fix. Lesson: random state inside a transform must come from the worker, not from the object.
+
 **Train accuracy below validation accuracy** (98.7% against 99.9% at epoch 10) is normal here: half the training images are damaged and harder, while validation images are clean.
 
 ## 17.4 Results
@@ -3218,8 +3220,8 @@ The 2D Fourier transform (computed with the FFT algorithm) measures how much of 
 
 What it means:
 
-- Fakes have slightly less energy than real photos at every frequency (all numbers are negative), and the gap is largest in the fine bands.
-- After blur, the finest band's gap shrinks from −0.057 to −0.011: **81% of it is gone**. The coarse bands barely change.
+- Fakes have slightly less energy than real photos at every frequency (all numbers are negative). The gap peaks in band 5, the second-finest (−0.075).
+- After blur, the two finest bands lose most of their gap: band 5 from −0.075 to −0.019 (75% gone), band 6 from −0.057 to −0.011 (**81% gone**). The coarse bands barely change.
 - A model that relied on the fine-band gap loses its cue, which matches the collapse to 50%.
 - The robust model had to learn to also use the coarse differences, which blur leaves.
 

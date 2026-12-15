@@ -1,5 +1,6 @@
 import json
 import pickle
+import random
 
 import numpy as np
 from PIL import Image
@@ -37,6 +38,18 @@ def test_random_degradation_noise_differs_between_images():
 
 def test_random_degradation_pickles_for_windows_workers():
     pickle.loads(pickle.dumps(RandomDegradation()))(random_rgb_image(64))
+
+
+def test_random_degradation_follows_each_workers_seed():
+    # Each DataLoader worker gets a pickled copy of the transform and its own seed for the global `random`.
+    transform = RandomDegradation({'probability': 1.0, 'blur_sigma': (0.3, 2.0)})
+    image = random_rgb_image(64)
+    outputs = []
+    for worker_seed in (1, 2):
+        worker_copy = pickle.loads(pickle.dumps(transform))
+        random.seed(worker_seed)
+        outputs.append(np.asarray(worker_copy(image)))
+    assert not np.array_equal(outputs[0], outputs[1])
 
 
 def test_robust_train_transform_gives_model_sized_tensor():
