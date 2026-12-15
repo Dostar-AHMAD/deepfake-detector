@@ -1,0 +1,50 @@
+
+======================================================================
+EVALUATING: CLIP
+======================================================================
+============================================================
+DATASET INFORMATION
+============================================================
+Training samples:   100,000
+Validation samples: 20,000
+Test samples:       20,000
+Classes:            ['fake', 'real']
+Class mapping:      {'fake': 0, 'real': 1}
+Batch size:         32
+Train batches:      3125
+Val batches:        625
+Test batches:       625
+============================================================
+Checkpoint loaded: E:\deepfake\deepfake-detector\saved_models\clip_best.pth
+  Epoch: 150
+  Val Acc: 0.94695
+Running evaluation on test set...
+
+--------------------------------------------------
+TEST SET RESULTS
+--------------------------------------------------
+      accuracy: 0.9457
+     precision: 0.9442
+        recall: 0.9475
+      f1_score: 0.9458
+       roc_auc: 0.9878
+
+Classification Report:
+============================================================
+              precision    recall  f1-score   support
+
+        fake       0.94      0.95      0.95     10000
+        real       0.95      0.94      0.95     10000
+
+    accuracy                           0.95     20000
+   macro avg       0.95      0.95      0.95     20000
+weighted avg       0.95      0.95      0.95     20000
+
+Total parameters: 87,850,242
+Trainable parameters: 1,026
+Non-trainable parameters: 87,849,216
+  Latency: 6.7 ms per image on cuda
+Confusion matrix saved to: E:\deepfake\deepfake-detector\reports\figures\clip_confusion_matrix.png
+ROC curve saved to: E:\deepfake\deepfake-detector\reports\figures\clip_roc_curve.png
+
+Metrics saved to: E:\deepfake\deepfake-detector\reports\metrics\clip_metrics.json

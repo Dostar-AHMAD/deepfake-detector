@@ -1,0 +1,39 @@
+Checkpoint loaded: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth
+  Epoch: 10
+  Val Acc: 0.99935
+
+efficientnet: clean accuracy 0.9993
+  jpeg      90    accuracy 0.9972 | fakes caught 0.9992 | ROC-AUC 1.0000
+  jpeg      70    accuracy 0.9866 | fakes caught 0.9953 | ROC-AUC 0.9994
+  jpeg      50    accuracy 0.9724 | fakes caught 0.9737 | ROC-AUC 0.9956
+  jpeg      30    accuracy 0.9117 | fakes caught 0.8514 | ROC-AUC 0.9782
+  blur      0.5   accuracy 0.9983 | fakes caught 0.9971 | ROC-AUC 1.0000
+  blur      1.0   accuracy 0.5503 | fakes caught 0.1006 | ROC-AUC 0.9314
+  blur      1.5   accuracy 0.5000 | fakes caught 0.0000 | ROC-AUC 0.7095
+  blur      2.0   accuracy 0.5000 | fakes caught 0.0000 | ROC-AUC 0.6626
+  noise     0.02  accuracy 0.9615 | fakes caught 0.9286 | ROC-AUC 0.9926
+  noise     0.05  accuracy 0.8847 | fakes caught 0.9211 | ROC-AUC 0.9481
+  noise     0.1   accuracy 0.5725 | fakes caught 0.9319 | ROC-AUC 0.6432
+  downscale 0.75  accuracy 0.7534 | fakes caught 0.5068 | ROC-AUC 0.9833
+  downscale 0.5   accuracy 0.5000 | fakes caught 0.0001 | ROC-AUC 0.8071
+  downscale 0.25  accuracy 0.5000 | fakes caught 0.0000 | ROC-AUC 0.6947
+Checkpoint loaded: E:\deepfake\deepfake-detector\saved_models\clip_best.pth
+  Epoch: 150
+  Val Acc: 0.94695
+
+clip: clean accuracy 0.9457
+  jpeg      90    accuracy 0.8461 | fakes caught 0.9932 | ROC-AUC 0.9806
+  jpeg      70    accuracy 0.8646 | fakes caught 0.9598 | ROC-AUC 0.9547
+  jpeg      50    accuracy 0.8159 | fakes caught 0.9818 | ROC-AUC 0.9565
+  jpeg      30    accuracy 0.7003 | fakes caught 0.9915 | ROC-AUC 0.9368
+  blur      0.5   accuracy 0.9388 | fakes caught 0.9591 | ROC-AUC 0.9867
+  blur      1.0   accuracy 0.9155 | fakes caught 0.9407 | ROC-AUC 0.9751
+  blur      1.5   accuracy 0.8609 | fakes caught 0.7853 | ROC-AUC 0.9506
+  blur      2.0   accuracy 0.7711 | fakes caught 0.5989 | ROC-AUC 0.9125
+  noise     0.02  accuracy 0.8212 | fakes caught 0.9773 | ROC-AUC 0.9514
+  noise     0.05  accuracy 0.8165 | fakes caught 0.9385 | ROC-AUC 0.9225
+  noise     0.1   accuracy 0.7680 | fakes caught 0.9229 | ROC-AUC 0.8801
+  downscale 0.75  accuracy 0.9205 | fakes caught 0.9385 | ROC-AUC 0.9778
+  downscale 0.5   accuracy 0.8978 | fakes caught 0.8834 | ROC-AUC 0.9628
+  downscale 0.25  accuracy 0.7757 | fakes caught 0.6151 | ROC-AUC 0.9110
+Robustness figure saved to: E:\deepfake\deepfake-detector\reports\figures\robustness.png

@@ -1,0 +1,55 @@
+# =============================================================================
+# Deepfake Image Detector - Requirements
+# =============================================================================
+# NVIDIA GPU: install PyTorch with CUDA first, then the rest:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+#   pip install -r requirements.txt
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Core Deep Learning
+# -----------------------------------------------------------------------------
+torch>=2.0.0                    # PyTorch - main deep learning framework
+torchvision>=0.15.0             # Image transforms, pretrained models
+open_clip_torch>=2.20.0         # CLIP ViT-B/32 encoder (model 2)
+
+# -----------------------------------------------------------------------------
+# Image Processing
+# -----------------------------------------------------------------------------
+Pillow>=9.5.0                   # Image loading and basic processing
+opencv-python>=4.7.0            # Computer vision library
+
+# -----------------------------------------------------------------------------
+# Data Science & ML Utilities
+# -----------------------------------------------------------------------------
+numpy>=1.24.0                   # Numerical computing
+scikit-learn>=1.2.0             # ML utilities, metrics
+
+# -----------------------------------------------------------------------------
+# Visualization
+# -----------------------------------------------------------------------------
+matplotlib>=3.7.0               # Plotting and visualization
+seaborn>=0.12.0                 # Statistical visualization
+
+# -----------------------------------------------------------------------------
+# Progress & Logging
+# -----------------------------------------------------------------------------
+tqdm>=4.65.0                    # Progress bars
+
+# -----------------------------------------------------------------------------
+# Web Application
+# -----------------------------------------------------------------------------
+streamlit>=1.24.0               # Web app framework
+
+# -----------------------------------------------------------------------------
+# Jupyter Notebooks
+# -----------------------------------------------------------------------------
+jupyter>=1.0.0                  # Jupyter notebook support
+ipykernel>=6.23.0               # Jupyter kernel
+
+# -----------------------------------------------------------------------------
+# Utilities
+# -----------------------------------------------------------------------------
+python-pptx>=0.6.21             # Slide generation (create_ppt.py)
+kagglehub>=0.3.0                # Dataset download (src/download_data.py)
+pytest>=8.0                     # Tests (tests/)

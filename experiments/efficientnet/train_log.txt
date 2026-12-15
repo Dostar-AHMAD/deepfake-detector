@@ -1,0 +1,62 @@
+Device : cuda
+Model  : efficientnet
+Resume : False
+
+======================================================================
+  TRAINING: EFFICIENTNET
+======================================================================
+Random seed set to: 42
+
+Loading data...
+============================================================
+DATASET INFORMATION
+============================================================
+Training samples:   100,000
+Validation samples: 20,000
+Test samples:       20,000
+Classes:            ['fake', 'real']
+Class mapping:      {'fake': 0, 'real': 1}
+Batch size:         32
+Train batches:      3125
+Val batches:        625
+Test batches:       625
+============================================================
+
+Initializing model: efficientnet
+Total parameters: 4,664,446
+Trainable parameters: 4,664,446
+Non-trainable parameters: 0
+
+--- Phase 1: Backbone FROZEN ---
+Backbone frozen - only classifier will be trained
+Epoch  1/10 | Train Loss: 0.5664 | Train Acc: 0.7343 | Val Loss: 0.4831 | Val Acc: 0.8107 | LR: 7.50e-04
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 1, Val Acc: 0.8107)
+Epoch  2/10 | Train Loss: 0.5384 | Train Acc: 0.7614 | Val Loss: 0.4766 | Val Acc: 0.8158 | LR: 2.51e-04
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 2, Val Acc: 0.8158)
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_epoch_2.pth (Epoch 2, Val Acc: 0.8158)
+Epoch  3/10 | Train Loss: 0.5195 | Train Acc: 0.7789 | Val Loss: 0.4455 | Val Acc: 0.8420 | LR: 1.00e-06
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 3, Val Acc: 0.8420)
+
+--- Phase 2: Backbone UNFROZEN (fine-tuning) ---
+All backbone layers unfrozen
+Epoch  4/10 | Train Loss: 0.3153 | Train Acc: 0.9314 | Val Loss: 0.2121 | Val Acc: 0.9937 | LR: 9.51e-05
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 4, Val Acc: 0.9937)
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_epoch_4.pth (Epoch 4, Val Acc: 0.9937)
+Epoch  5/10 | Train Loss: 0.2423 | Train Acc: 0.9757 | Val Loss: 0.2048 | Val Acc: 0.9973 | LR: 8.14e-05
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 5, Val Acc: 0.9973)
+Epoch  6/10 | Train Loss: 0.2274 | Train Acc: 0.9840 | Val Loss: 0.2047 | Val Acc: 0.9971 | LR: 6.15e-05
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_epoch_6.pth (Epoch 6, Val Acc: 0.9971)
+  EarlyStopping: 1/5
+Epoch  7/10 | Train Loss: 0.2185 | Train Acc: 0.9889 | Val Loss: 0.2041 | Val Acc: 0.9972 | LR: 3.95e-05
+  EarlyStopping: 2/5
+Epoch  8/10 | Train Loss: 0.2136 | Train Acc: 0.9918 | Val Loss: 0.2009 | Val Acc: 0.9990 | LR: 1.96e-05
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 8, Val Acc: 0.9990)
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_epoch_8.pth (Epoch 8, Val Acc: 0.9990)
+Epoch  9/10 | Train Loss: 0.2088 | Train Acc: 0.9946 | Val Loss: 0.2002 | Val Acc: 0.9990 | LR: 5.90e-06
+  EarlyStopping: 1/5
+Epoch 10/10 | Train Loss: 0.2073 | Train Acc: 0.9955 | Val Loss: 0.1998 | Val Acc: 0.9993 | LR: 1.00e-06
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_best.pth (Epoch 10, Val Acc: 0.9993)
+Checkpoint saved: E:\deepfake\deepfake-detector\saved_models\efficientnet_epoch_10.pth (Epoch 10, Val Acc: 0.9993)
+
+Done in 65.3 min | Best Val Acc: 99.94%
+Training history plot saved to: E:\deepfake\deepfake-detector\experiments\efficientnet\training_curves.png
