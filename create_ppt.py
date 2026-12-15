@@ -1,422 +1,457 @@
 """
-Generate PPT presentation for Deepfake Detection project.
+Build the viva slide deck (Deepfake_Detection_Presentation.pptx) from the result
+files in reports/ and experiments/, so every number matches the notebook and app.
+
+Usage:
+    python create_ppt.py
 """
 
+import json
+from pathlib import Path
+
 from pptx import Presentation
-from pptx.util import Inches, Pt, Emu
-from pptx.dml.color import RGBColor
-from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.shapes import MSO_SHAPE
-import os
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Inches
 
-prs = Presentation()
-prs.slide_width = Inches(13.33)
-prs.slide_height = Inches(7.5)
+from src.benchmark import parse_training_minutes
+from src.comparison import comparison_rows, load_results
+from src.config import EXPERIMENTS_DIR, FIGURES_DIR, METRICS_DIR, MODEL_DISPLAY_NAMES
+from src.slides import (CONTENT_TOP, FAKE, HIGHLIGHT, INK, MARGIN, MODEL_COLORS, MUTED, PANEL, REAL, SLIDE_HEIGHT,
+                        SLIDE_WIDTH, TEXT, WHITE, add_card, add_chart, add_picture, add_stat, add_table, add_text,
+                        add_title, new_slide, rgb)
 
-# Colors
-DARK_BG = RGBColor(0x1a, 0x1a, 0x2e)
-BLUE = RGBColor(0x00, 0x7b, 0xff)
-GREEN = RGBColor(0x00, 0xc8, 0x53)
-WHITE = RGBColor(0xff, 0xff, 0xff)
-LIGHT_GRAY = RGBColor(0xcc, 0xcc, 0xcc)
-ORANGE = RGBColor(0xff, 0x8c, 0x00)
+OUTPUT_PATH = Path(__file__).parent / 'Deepfake_Detection_Presentation.pptx'
+MODELS = list(MODEL_DISPLAY_NAMES)
+NAMES = MODEL_DISPLAY_NAMES
+FULL_WIDTH = SLIDE_WIDTH - 2 * MARGIN
+QUALITY_MEASURES = 7  # the first rows of comparison_rows are quality; the rest are cost and serving
 
 
-def add_slide_with_bg(title_text, layout_idx=5):
-    """Add a slide with dark background."""
-    slide = prs.slides.add_slide(prs.slide_layouts[layout_idx])
-    # Add background
-    bg = slide.background
-    fill = bg.fill
-    fill.solid()
-    fill.fore_color.rgb = DARK_BG
+def percent(value, digits=1):
+    return f'{value * 100:.{digits}f}%'
+
+
+def load_data():
+    results = load_results()
+    missing = [name for name in MODELS if name not in results]
+    if missing:
+        raise SystemExit(f'Missing test results for {missing}: run src/evaluate.py first.')
+    return {
+        'results': results,
+        'robustness': json.loads((METRICS_DIR / 'robustness.json').read_text()),
+        'benchmark': json.loads((METRICS_DIR / 'benchmark.json').read_text()),
+        'frequency': json.loads((METRICS_DIR / 'frequency.json').read_text()),
+        'histories': {name: json.loads((EXPERIMENTS_DIR / name / 'training_history.json').read_text()) for name in MODELS},
+    }
+
+
+def accuracy_at(data, model, kind, level):
+    if kind == 'clean':
+        return data['robustness'][model]['clean']['accuracy']
+    return next(entry['accuracy'] for entry in data['robustness'][model][kind] if entry['level'] == level)
+
+
+def model_dot(slide, model, x, y, size=0.22):
+    dot = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(x), Inches(y), Inches(size), Inches(size))
+    dot.fill.solid()
+    dot.fill.fore_color.rgb = rgb(MODEL_COLORS[model])
+    dot.line.fill.background()
+
+
+def slide_title(presentation, data):
+    slide = new_slide(presentation, dark=True, notes=(
+        'Introduce yourself and the topic. Say that this extends my Deep Learning course project: same dataset and '
+        'first model, but for this course I retrained it, added a second model family, a robustness study, a '
+        'frequency analysis that explains the results, a third robust model and a cost comparison.'))
+    add_text(slide, 'Real or generated?', MARGIN, 1.6, 9, 1.1, size=54, bold=True, color=WHITE, font='Cambria')
+    add_text(slide, 'Detecting AI-made faces with a specialist CNN and a foundation model',
+             MARGIN, 2.75, 9.5, 1.2, size=28, color='D5D9E0', font='Cambria')
+    add_text(slide, [[('Dostar Ahmad', {'bold': True}), ('  ·  MSAI_110', {})],
+                     'Computer Vision course  ·  extends my Deep Learning course project'],
+             MARGIN, 4.45, 9, 1.0, size=18, color='D5D9E0')
+    for index, name in enumerate(MODELS):
+        y = 5.75 + 0.42 * (index % 3)
+        model_dot(slide, name, MARGIN, y + 0.04)
+        add_text(slide, NAMES[name], MARGIN + 0.35, y, 5, 0.4, size=16, color=WHITE)
+
+
+def slide_question(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Ask the audience: which of these faces are fake? (Bottom row.) Then state the two questions. The second '
+        'one is the computer vision design question: specialist network versus reusing a foundation model.'))
+    add_title(slide, 'Can a model tell real faces from generated ones?', 'The question')
+    add_text(slide, [[('1  ', {'color': FAKE, 'bold': True}), ('Can a model reliably separate real face photos from GAN-made faces?', {})],
+                     [('2  ', {'color': FAKE, 'bold': True}),
+                      ('Is it better to train a specialist network, or to reuse a large foundation model and train one small layer?', {})],
+                     [('', {})],
+                     [('Compared on accuracy, robustness to everyday image damage, training effort and serving cost.', {'color': MUTED})]],
+             MARGIN, CONTENT_TOP, 4.6, 4.8, size=20, space_after=14)
+    add_picture(slide, FIGURES_DIR / 'sample_images.png', 5.6, CONTENT_TOP, 7.1, 4.6,
+                'Twelve test faces: top row real photos, bottom row generated by StyleGAN')
+    add_text(slide, 'Test-set faces. Top row: real (FFHQ). Bottom row: fake (StyleGAN).', 5.6, 6.55, 7.1, 0.4,
+             size=12, color=MUTED, align=PP_ALIGN.CENTER)
+
+
+def slide_data(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Public Kaggle dataset, so anyone can reproduce this. Real faces from FFHQ (Flickr), fakes from StyleGAN. '
+        'Fixed split; the test set is never used for training or for picking the best epoch. Fake is the positive '
+        'class. Augmentation: standard crops, flips, rotation and colour changes; the robust model also gets damaged images.'))
+    add_title(slide, '140,000 aligned faces, half of them generated', 'Data')
+    for index, (value, label, color) in enumerate([
+            ('70,000', 'real faces, FFHQ (Flickr photos)', REAL), ('70,000', 'fake faces, made by StyleGAN', FAKE),
+            ('100k / 20k / 20k', 'train / validation / test, each half real', TEXT), ('256 px', 'aligned, cropped faces; models see 224 × 224', TEXT)]):
+        add_stat(slide, MARGIN + index * 3.05, CONTENT_TOP, 2.9, value, label, color=color, value_size=34)
+    add_picture(slide, FIGURES_DIR / 'augmentation_preview.png', MARGIN, 3.45, FULL_WIDTH, 3.45,
+                'One training face with standard augmentation (top row) and with damage for the robust model (bottom row)')
+
+
+def slide_models(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'EfficientNet: a convolutional network pretrained on ImageNet; I retrain every layer. CLIP: a vision '
+        'transformer trained on 400 million image-caption pairs; I keep it frozen and train one linear layer, the '
+        'approach of Ojha et al. (CVPR 2023), who found it generalises better across generators. The third model is '
+        'the specialist again, trained on damaged images, as proposed by Wang et al. (CVPR 2020).'))
+    add_title(slide, 'Two ways to build a detector, plus one fix', 'Models')
+    cards = [
+        ('efficientnet', 'Specialist', ['ImageNet CNN (MBConv blocks)', 'Every layer retrained on 100,000 faces',
+                                         'Expected: finds fine, task-specific clues']),
+        ('clip', 'Foundation model', ['Vision transformer ViT-B/32, 400M image-text pairs', 'Frozen; one linear layer trained',
+                                      'Expected: general features, cheap to train']),
+        ('efficientnet_robust', 'The fix', ['Same specialist and recipe', 'Half of its training images damaged (JPEG, blur, noise, downscale)',
+                                            'Tests whether the weakness can be trained away']),
+    ]
+    card_width = (FULL_WIDTH - 2 * 0.35) / 3
+    for index, (name, role, points) in enumerate(cards):
+        x = MARGIN + index * (card_width + 0.35)
+        add_card(slide, x, CONTENT_TOP, card_width, 4.9)
+        model_dot(slide, name, x + 0.3, CONTENT_TOP + 0.38)
+        add_text(slide, role.upper(), x + 0.65, CONTENT_TOP + 0.33, card_width - 0.9, 0.35, size=13, bold=True, color=MUTED)
+        add_text(slide, NAMES[name], x + 0.3, CONTENT_TOP + 0.75, card_width - 0.6, 0.5, size=22, bold=True, font='Cambria')
+        add_text(slide, points, x + 0.3, CONTENT_TOP + 1.4, card_width - 0.6, 2.2, size=15, bullets=True, space_after=8)
+        metrics = data['results'][name]['metrics']
+        add_stat(slide, x + 0.3, CONTENT_TOP + 3.45, card_width - 0.6, f"{metrics['trained_params']:,}",
+                 f"trained of {metrics['total_params']:,} weights", value_size=28)
+
+
+def slide_pipeline(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'All three models share one data pipeline and the same test images, so the comparison is fair. EfficientNet: '
+        'two-phase transfer learning, head first, then everything with a ten times smaller learning rate. CLIP: '
+        'features computed once, then a linear layer trained in seconds per epoch.'))
+    add_title(slide, 'One pipeline, two training recipes', 'Method')
+    steps = ['Face image\n256 × 256', 'Resize to\n224 × 224', 'Model', 'Probability\nthat it is fake', 'Fake if\n≥ 50%']
+    step_width, gap = 2.05, 0.46
+    for index, step in enumerate(steps):
+        x = MARGIN + index * (step_width + gap)
+        add_card(slide, x, CONTENT_TOP, step_width, 1.1, fill=INK if index == 2 else PANEL)
+        add_text(slide, step, x, CONTENT_TOP, step_width, 1.1, size=16, bold=index == 2,
+                 color=WHITE if index == 2 else TEXT, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        if index < len(steps) - 1:
+            arrow = slide.shapes.add_shape(MSO_SHAPE.RIGHT_ARROW, Inches(x + step_width + 0.08), Inches(CONTENT_TOP + 0.4),
+                                           Inches(gap - 0.16), Inches(0.3))
+            arrow.fill.solid()
+            arrow.fill.fore_color.rgb = rgb(MUTED)
+            arrow.line.fill.background()
+    minutes = {name: parse_training_minutes(EXPERIMENTS_DIR / name / 'train_log.txt') for name in MODELS}
+    recipes = [
+        ('EfficientNet-B0 (both versions)', [
+            'Phase 1, epochs 1–3: backbone frozen, train the new head (Adam, lr 1e-3)',
+            'Phase 2: unfreeze everything (lr 1e-4, weight decay 1e-4, cosine schedule)',
+            'Label smoothing 0.1, early stopping on validation loss, keep the best epoch',
+            f"Training time: {minutes['efficientnet']:.0f} min (original), {minutes['efficientnet_robust']:.0f} min (robust)"]),
+        ('CLIP linear probe', [
+            'Run the frozen encoder once: 512 numbers per image',
+            'Train one linear layer on them: 300 epochs, Adam, lr 1e-2, cosine decay',
+            'No augmentation: the features are fixed',
+            f"Training time: {minutes['clip']:.1f} min, mostly computing the features"]),
+    ]
+    half = (FULL_WIDTH - 0.4) / 2
+    for index, (title, points) in enumerate(recipes):
+        x = MARGIN + index * (half + 0.4)
+        add_card(slide, x, 3.3, half, 3.55)
+        add_text(slide, title, x + 0.3, 3.5, half - 0.6, 0.5, size=20, bold=True, font='Cambria')
+        add_text(slide, points, x + 0.3, 4.1, half - 0.6, 2.7, size=15, bullets=True, space_after=7)
+
+
+def slide_training(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Left: with the backbone frozen the EfficientNets stay far below their final accuracy; after unfreezing they '
+        'jump. So ImageNet features alone are not enough: the network must learn new, fine-grained features. '
+        'Validation above training accuracy is normal here because training images are augmented. CLIP plateaus: '
+        'its ceiling is what the frozen features contain.'))
+    add_title(slide, 'The specialist only works once its backbone learns', 'Training')
+    add_picture(slide, FIGURES_DIR / 'training_curves_comparison.png', MARGIN, CONTENT_TOP, FULL_WIDTH, 3.4,
+                'Validation and training accuracy per epoch for the three models, and validation loss for the EfficientNets')
+    histories = data['histories']
+    frozen_best = max(histories['efficientnet']['val_acc'][:3])
+    points = [
+        f"Head only (backbone frozen): EfficientNet reaches just {percent(frozen_best)} on validation",
+        f"After unfreezing: {percent(histories['efficientnet']['val_acc'][3])} after one epoch, "
+        f"{percent(max(histories['efficientnet']['val_acc']), 2)} at best",
+        f"CLIP converges to {percent(max(histories['clip']['val_acc']), 2)}: its limit is the frozen features, not the training",
+    ]
+    add_text(slide, points, MARGIN, 5.4, FULL_WIDTH, 1.6, size=17, bullets=True, space_after=8)
+
+
+def slide_test_results(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Full test set, 20,000 images never seen in training. Read the confusion matrices: rows are the truth, columns '
+        'the prediction. Mention the earlier Mac run had 98.1%; the gain came mainly from matching the training crop '
+        'scale to the test scale.'))
+    add_title(slide, 'On clean test images, the specialist is almost perfect', 'Results')
+    column_width = (FULL_WIDTH - 2 * 0.35) / 3
+    for index, name in enumerate(MODELS):
+        x = MARGIN + index * (column_width + 0.35)
+        result = data['results'][name]
+        model_dot(slide, name, x, CONTENT_TOP + 0.2)
+        add_text(slide, NAMES[name], x + 0.35, CONTENT_TOP + 0.12, column_width - 0.35, 0.4, size=16, bold=True)
+        add_stat(slide, x, CONTENT_TOP + 0.5, column_width, percent(result['metrics']['accuracy'], 2),
+                 f"{result['mistakes']:,} mistakes out of 20,000  ·  ROC-AUC {result['metrics']['roc_auc']:.4f}",
+                 color=MODEL_COLORS[name])
+        add_picture(slide, FIGURES_DIR / f'{name}_confusion_matrix.png', x, 3.75, column_width, 3.25,
+                    f'Confusion matrix of {NAMES[name]} on the test set')
+
+
+def comparison_table_slide(presentation, data, title, rows, notes):
+    slide = new_slide(presentation, notes=notes)
+    add_title(slide, title, 'Side by side')
+    columns = ['Measure'] + [NAMES[name] for name in MODELS] + ['What it means']
+    add_table(slide, rows, columns, MARGIN, CONTENT_TOP, [2.55, 2.05, 2.25, 2.05, 3.23])
+    add_text(slide, '20,000 test images · GTX 1660 SUPER · serving numbers exclude image loading · energy is an upper bound '
+             '(training time × 125 W board power)', MARGIN, 7.0, FULL_WIDTH, 0.3, size=11, color=MUTED)
     return slide
 
 
-def add_title(slide, text, top=0.5, left=0.5, width=12, size=36, color=WHITE, bold=True):
-    """Add title text box."""
-    txBox = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(1))
-    tf = txBox.text_frame
-    p = tf.paragraphs[0]
-    p.text = text
-    p.font.size = Pt(size)
-    p.font.color.rgb = color
-    p.font.bold = bold
-    return txBox
+def slide_quality(presentation, data):
+    rows = comparison_rows(data['results'])[:QUALITY_MEASURES]
+    comparison_table_slide(presentation, data, 'Quality: accuracy is not the whole story', rows, (
+        'Walk the table top to bottom. The specialist wins every clean-image measure. The worst-case row is the twist: '
+        'it shows the lowest accuracy each model reaches under any damage level. That leads to the robustness slides.'))
 
 
-def add_text(slide, text, top=1.5, left=0.5, width=12, height=5, size=20, color=LIGHT_GRAY, bold=False):
-    """Add body text box."""
-    txBox = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
-    tf = txBox.text_frame
-    tf.word_wrap = True
-    for i, line in enumerate(text.split('\n')):
-        if i == 0:
-            p = tf.paragraphs[0]
-        else:
-            p = tf.add_paragraph()
-        p.text = line
-        p.font.size = Pt(size)
-        p.font.color.rgb = color
-        p.font.bold = bold
-        p.space_after = Pt(8)
-    return txBox
+def slide_cost(presentation, data):
+    rows = comparison_rows(data['results'])[QUALITY_MEASURES:]
+    slide = comparison_table_slide(presentation, data, 'Cost: training effort and serving', rows, (
+        'Training: CLIP trains about four and a half thousand times fewer weights and finishes far sooner. Serving: '
+        'CLIP must still run its large frozen encoder, so it is bigger and uses more memory per image; EfficientNet '
+        'is small enough to run on a CPU. Energy figures are upper bounds.'))
+    return slide
 
 
-def add_image_safe(slide, path, left, top, width=None, height=None):
-    """Add image if it exists."""
-    if os.path.exists(path):
-        kwargs = {'left': Inches(left), 'top': Inches(top)}
-        if width:
-            kwargs['width'] = Inches(width)
-        if height:
-            kwargs['height'] = Inches(height)
-        slide.shapes.add_picture(path, **kwargs)
-        return True
-    return False
+def slide_robustness(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Each test image was damaged before reaching the model; 20,000 images per level. Neither original model saw '
+        'damage during training. The specialist collapses to coin-flip level under blur and downscaling while CLIP '
+        'declines gradually. JPEG hurts CLIP more. The orange line is the fix, covered two slides later.'))
+    add_title(slide, 'Near-perfect is not robust', 'Robustness')
+    chart_width = 4.75
+    for index, (kind, label) in enumerate([('blur', 'Blur (sigma, px)'), ('downscale', 'Downscale (factor)')]):
+        levels = [entry['level'] for entry in data['robustness'][MODELS[0]][kind]]
+        add_chart(slide, XL_CHART_TYPE.LINE_MARKERS, ['none'] + [f'{level:g}' for level in levels],
+                  [(NAMES[name], [accuracy_at(data, name, 'clean', None)] + [accuracy_at(data, name, kind, level) for level in levels])
+                   for name in MODELS],
+                  MARGIN + index * (chart_width + 0.25), CONTENT_TOP, chart_width, 5.1, f'Accuracy under {label.lower()}',
+                  [MODEL_COLORS[name] for name in MODELS], minimum=0.4, maximum=1.0)
+    original = 'efficientnet'
+    points = [
+        [('Blur 1 px: ', {'bold': True}), (f"EfficientNet {percent(accuracy_at(data, original, 'blur', 1.0))}, "
+                                           f"CLIP {percent(accuracy_at(data, 'clip', 'blur', 1.0))}", {})],
+        [('Half resolution: ', {'bold': True}), (f"EfficientNet {percent(accuracy_at(data, original, 'downscale', 0.5))}, "
+                                                 f"CLIP {percent(accuracy_at(data, 'clip', 'downscale', 0.5))}", {})],
+        [('JPEG 30: ', {'bold': True}), (f"EfficientNet {percent(accuracy_at(data, original, 'jpeg', 30))}, "
+                                         f"CLIP {percent(accuracy_at(data, 'clip', 'jpeg', 30))}", {})],
+        [('50% = coin flip. ', {'bold': True, 'color': FAKE}), ('The collapsed specialist calls almost every face "real".', {})],
+    ]
+    add_text(slide, points, MARGIN + 2 * chart_width + 0.6, CONTENT_TOP + 0.3, 2.45, 4.8, size=15, space_after=14)
 
 
-# ============================================================
-# SLIDE 1: Title Slide
-# ============================================================
-slide = add_slide_with_bg("Title")
-add_title(slide, "Deepfake Image Detection", top=2.0, left=1.0, size=44)
-add_text(slide, "Using EfficientNet-B0 with Transfer Learning", top=3.0, left=1.0, size=28, color=BLUE)
-add_text(slide, "Deep Learning Semester Project\nMSAI Program", top=4.5, left=1.0, size=20)
-add_text(slide, "Model: EfficientNet-B0  |  Dataset: 140K Faces  |  Accuracy: 98.12%", top=6.0, left=1.0, size=16, color=GREEN)
+def slide_frequency(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'A Fourier transform splits an image into coarse patterns (shape, lighting) and fine ones (pixel texture). '
+        'Averaged over 2,000 real and 2,000 fake test faces, fakes carry less energy at almost every frequency, '
+        'matching Durall et al. (CVPR 2020). A 1 px blur leaves the coarse gap but erases most of the fine-detail gap. '
+        'A detector that relies on the fine-detail gap loses its main clue: exactly the collapse we saw.'))
+    add_title(slide, 'Why: fakes lack fine detail, and blur erases it', 'Frequency analysis')
+    bands = data['frequency']['fake_minus_real_by_band']
+    categories = ['1 coarsest'] + [str(i) for i in range(2, len(bands['clean']))] + [f"{len(bands['clean'])} finest"]
+    add_chart(slide, XL_CHART_TYPE.COLUMN_CLUSTERED, categories,
+              [('clean images', bands['clean']), ('after 1 px blur', bands['blurred'])],
+              MARGIN, CONTENT_TOP, 7.4, 5.15, 'Fake minus real: average log spectrum per frequency band', [FAKE, 'A9B0BC'],
+              value_format='0.00')
+    finest_clean, finest_blurred = bands['clean'][-1], bands['blurred'][-1]
+    add_text(slide, [
+        [('Negative everywhere: ', {'bold': True}), ('generated faces carry less energy than real photos.', {})],
+        [('Coarse bands: ', {'bold': True}), ('blur changes nothing.', {})],
+        [('Finest band: ', {'bold': True}),
+         (f'the gap shrinks from {finest_clean:.3f} to {finest_blurred:.3f}, '
+          f'{(1 - finest_blurred / finest_clean):.0%} of it gone.', {})],
+        [('So: ', {'bold': True, 'color': FAKE}), ('a detector that leans on fine detail loses its clue when the image is blurred or shrunk.', {})],
+    ], 8.4, CONTENT_TOP + 0.3, 4.3, 4.9, size=16, space_after=14)
+    add_text(slide, f"Averaged over {data['frequency']['images_per_class']:,} real and "
+             f"{data['frequency']['images_per_class']:,} fake test faces (src/frequency.py).",
+             MARGIN, 7.0, FULL_WIDTH, 0.3, size=11, color=MUTED)
 
-# ============================================================
-# SLIDE 2: Problem Statement
-# ============================================================
-slide = add_slide_with_bg("Problem")
-add_title(slide, "Problem Statement", top=0.3)
-add_text(slide, """What is a Deepfake?
-• Fake images/videos created using AI (GANs, Diffusion Models)
-• Looks completely real to human eyes
-• Used for misinformation, fraud, harassment
 
-Why Detection Matters:
-• Humans detect deepfakes with only ~50-60% accuracy
-• AI detectors can achieve 90%+ accuracy
-• Critical for security, journalism, legal systems
+def slide_fix(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Same network, same recipe; only difference: half of its training images were damaged at random levels. '
+        'Read the bars pairwise. Be honest about the caveat: it saw the same kinds of damage the test uses, so this '
+        'proves the weakness is fixable, not that the model is robust to every possible damage.'))
+    cases = [('clean', None, 'clean'), ('jpeg', 30, 'JPEG 30'), ('blur', 1.0, 'blur 1'), ('blur', 2.0, 'blur 2'),
+             ('noise', 0.1, 'noise 0.1'), ('downscale', 0.5, 'down 0.5'), ('downscale', 0.25, 'down 0.25')]
+    original = [accuracy_at(data, 'efficientnet', kind, level) for kind, level, _ in cases]
+    robust = [accuracy_at(data, 'efficientnet_robust', kind, level) for kind, level, _ in cases]
+    worst_gain = max(range(len(cases)), key=lambda index: robust[index] - original[index])
+    add_title(slide, 'The fix: train on damaged images', 'The fix')
+    add_chart(slide, XL_CHART_TYPE.COLUMN_CLUSTERED, [label for _, _, label in cases],
+              [(NAMES['efficientnet'], original), (NAMES['efficientnet_robust'], robust)],
+              MARGIN, CONTENT_TOP, 8.3, 5.15, 'Test accuracy on the hardest damage levels',
+              [MODEL_COLORS['efficientnet'], MODEL_COLORS['efficientnet_robust']], minimum=0.0, maximum=1.0, labels=True)
+    add_text(slide, [
+        [('Clean images: ', {'bold': True}), (f'{percent(original[0], 2)} → {percent(robust[0], 2)}', {})],
+        [('Biggest gain: ', {'bold': True}),
+         (f'{cases[worst_gain][2]}, {percent(original[worst_gain])} → {percent(robust[worst_gain])}', {})],
+        [('Serving cost: ', {'bold': True}), ('unchanged, same network', {})],
+        [('Caveat: ', {'bold': True, 'color': FAKE}),
+         ('it trained on the same kinds of damage the test uses. Fixable, yes; robust to everything, not shown.', {})],
+    ], 9.25, CONTENT_TOP + 0.3, 3.45, 4.9, size=16, space_after=14)
 
-Our Goal:
-• Build an AI system to classify face images as REAL or FAKE
-• Achieve high accuracy with explainable predictions""", top=1.2, size=18)
 
-# ============================================================
-# SLIDE 3: Dataset
-# ============================================================
-slide = add_slide_with_bg("Dataset")
-add_title(slide, "Dataset: 140K Real & Fake Faces", top=0.3)
-add_text(slide, """Source: Kaggle - "140K Real and Fake Faces"
+def slide_gradcam(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Grad-CAM weights the last convolutional feature maps by how much they push the score, giving a coarse map of '
+        'where the network looked (7 by 7 cells, so it shows where, not which pixel pattern). It applies to the CNNs; '
+        'CLIP is a transformer and would need a different method such as attention rollout.'))
+    add_title(slide, 'Where the specialists look', 'Explainability')
+    add_picture(slide, FIGURES_DIR / 'gradcam_examples.png', MARGIN, CONTENT_TOP - 0.15, 5.6, 5.55,
+                'Grad-CAM heatmaps of both EfficientNets on two real and two fake test faces')
+    add_text(slide, [
+        [('Grad-CAM ', {'bold': True}), ('(Selvaraju et al., 2017): gradients of the score weight the last feature maps; '
+                                         'red = pushed the answer most.', {})],
+        [('Coarse by design: ', {'bold': True}), ('a 7 × 7 grid, so it shows where, not which pixel pattern.', {})],
+        [('Only for the CNNs: ', {'bold': True}), ('CLIP is a vision transformer and needs a different method.', {})],
+        [('Use: ', {'bold': True}), ('a sanity check that the models look at the face and its texture, not at a corner or the border.', {})],
+    ], 6.7, CONTENT_TOP + 0.2, 6.0, 4.9, size=16, space_after=14)
 
-Data Split:
-┌─────────────────────────────────────────────────┐
-│  Training Set:      100,000 images (50K real + 50K fake)  │
-│  Validation Set:     20,000 images (10K real + 10K fake)  │
-│  Test Set:           20,000 images (10K real + 10K fake)  │
-│  Total:             140,000 images                        │
-└─────────────────────────────────────────────────┘
 
-• Balanced classes (50% real, 50% fake)
-• Face images already cropped
-• Fake images generated using GANs
-• Input resolution: 224 × 224 × 3 (RGB)""", top=1.2, size=18)
+def slide_errors(presentation, data):
+    results = data['results']
+    slide = new_slide(presentation, notes=(
+        'Every test prediction is saved, so the mistakes can be inspected. Look for patterns: unusual lighting, '
+        'occlusions, children, heavy make-up, low quality real photos that look smooth like fakes.'))
+    add_title(slide, 'What fools the models', 'Errors')
+    add_picture(slide, FIGURES_DIR / 'error_gallery.png', MARGIN, CONTENT_TOP, 8.6, 5.25,
+                "The original EfficientNet's test mistakes and a sample of CLIP's, with each fake probability")
+    mistake_lines = [[(f"{NAMES[name]}: ", {'bold': True}), (f"{results[name]['mistakes']:,} mistakes", {})]
+                     for name in MODELS]
+    add_text(slide, mistake_lines + [[('out of 20,000 test images', {'color': MUTED})], [('', {})],
+                                     [('Every prediction is saved per image in reports/metrics/*_predictions.csv.',
+                                       {'color': MUTED, 'size': 13})]],
+             9.6, CONTENT_TOP + 0.3, 3.1, 4.8, size=16, space_after=12)
 
-# ============================================================
-# SLIDE 4: Model Architecture
-# ============================================================
-slide = add_slide_with_bg("Architecture")
-add_title(slide, "Model Architecture: EfficientNet-B0", top=0.3)
-add_text(slide, """EfficientNet-B0 (Pretrained on ImageNet)
-│
-├── Backbone Features (MBConv Blocks)
-│   • Depthwise Separable Convolutions
-│   • Squeeze-and-Excite Attention
-│   • Skip Connections
-│   • Output: 1280-dimensional features
-│
-└── Custom Classifier Head
-    • Dropout (0.3)
-    • Linear (1280 → 512)
-    • ReLU
-    • Dropout (0.15)
-    • Linear (512 → 2)  →  [P(fake), P(real)]
 
-Parameters: ~5.3 Million
-Why EfficientNet-B0: Best accuracy/compute trade-off""", top=1.2, size=17)
+def slide_demo(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Switch to the app (streamlit run app/streamlit_app.py). Detect tab: pick a fake sample, show three verdicts '
+        'and Grad-CAM. Robustness lab: choose blur, move to 1.0 and watch the original EfficientNet flip to "real" '
+        'while the robust one holds. Compare tab: the same table as in these slides.'))
+    add_title(slide, 'Live demo', 'Demo')
+    add_picture(slide, FIGURES_DIR / 'app_screenshot.png', MARGIN, CONTENT_TOP, 8.2, 5.2,
+                'Screenshot of the demo app with three model verdicts side by side')
+    add_text(slide, [[('1  ', {'bold': True, 'color': FAKE}), ('Detect: a test face or an upload, cropped to the face; three verdicts and Grad-CAM', {})],
+                     [('2  ', {'bold': True, 'color': FAKE}), ('Robustness lab: blur the face and watch the specialist flip', {})],
+                     [('3  ', {'bold': True, 'color': FAKE}), ('Compare: the same table as these slides, read from the result files', {})]],
+             9.2, CONTENT_TOP + 0.3, 3.5, 4.8, size=16, space_after=16)
 
-# ============================================================
-# SLIDE 5: Transfer Learning Strategy
-# ============================================================
-slide = add_slide_with_bg("Transfer Learning")
-add_title(slide, "Training Strategy: Two-Phase Transfer Learning", top=0.3)
-add_text(slide, """Phase 1: Feature Extraction (Epochs 1-3)
-• Backbone: FROZEN (weights locked)
-• Only classifier head trains
-• Learning rate: 1e-3 (higher is safe)
-• Purpose: Teach classifier to use pretrained features
 
-Phase 2: Fine-tuning (Epochs 4-10)
-• ALL layers: UNFROZEN
-• Entire network trains end-to-end
-• Learning rate: 1e-4 (lower to protect pretrained weights)
-• Purpose: Adapt backbone for deepfake-specific features
+def slide_limits(presentation, data):
+    slide = new_slide(presentation, notes=(
+        'Be upfront: one generator, one real-photo source, same-source test set, one run per model. The robust model '
+        'saw the same kinds of damage the test uses. Next steps follow directly from these limits.'))
+    add_title(slide, 'What this does not show yet', 'Limits')
+    half = (FULL_WIDTH - 0.4) / 2
+    for index, (heading, points) in enumerate([
+        ('Limits', ['All fakes from one generator (StyleGAN), all real faces from FFHQ',
+                    'Test images come from the same sources as training images',
+                    'No diffusion images, face swaps or video deepfakes',
+                    'The robust model saw the same kinds of damage the test applies',
+                    'One training run per model (seed 42), no error bars']),
+        ('Next steps', ['Test on other generators (StyleGAN2/3, diffusion) without retraining',
+                        'Larger CLIP encoder (ViT-L/14, as in Ojha et al.)',
+                        'Hold out one kind of damage from training to test unseen damage',
+                        'Repeat runs with several seeds for error bars',
+                        'Calibrate the 50% threshold on the validation set']),
+    ]):
+        x = MARGIN + index * (half + 0.4)
+        add_card(slide, x, CONTENT_TOP, half, 5.1)
+        add_text(slide, heading, x + 0.35, CONTENT_TOP + 0.3, half - 0.7, 0.5, size=22, bold=True, font='Cambria',
+                 color=FAKE if index == 0 else REAL)
+        add_text(slide, points, x + 0.35, CONTENT_TOP + 1.0, half - 0.7, 3.9, size=16, bullets=True, space_after=10)
 
-Key Techniques:
-• Adam optimizer + Cosine LR scheduler
-• Label smoothing (0.1) - prevents overconfidence
-• Gradient clipping (max_norm=1.0) - stable training
-• Early stopping (patience=5)""", top=1.2, size=17)
 
-# ============================================================
-# SLIDE 6: Data Augmentation
-# ============================================================
-slide = add_slide_with_bg("Augmentation")
-add_title(slide, "Data Augmentation Pipeline", top=0.3)
-add_text(slide, """Training augmentations (prevents overfitting):
+def slide_conclusion(presentation, data):
+    results, benchmark = data['results'], data['benchmark']
+    slide = new_slide(presentation, dark=True, notes=(
+        'Answer the two questions directly. One: yes on this benchmark, almost perfectly. Two: it depends on what '
+        'matters. The specialist is most accurate, the foundation model is far cheaper to train, and clean accuracy '
+        'alone hid a serious weakness that training on damaged images largely fixes.'))
+    add_title(slide, 'Conclusion', 'Conclusion', dark=True)
+    best_clean = max(MODELS, key=lambda name: results[name]['metrics']['accuracy'])
+    best_worst = max(MODELS, key=lambda name: results[name]['worst_robustness'][2])
+    cheapest = min(MODELS, key=lambda name: benchmark[name]['training_minutes'])
+    stats = [
+        (percent(results[best_clean]['metrics']['accuracy'], 2), f'clean accuracy, {NAMES[best_clean]}'),
+        (percent(results[best_worst]['worst_robustness'][2]), f'best worst case under damage, {NAMES[best_worst]}'),
+        (f"{benchmark[cheapest]['training_minutes']:.1f} min", f'cheapest to train, {NAMES[cheapest]}'),
+    ]
+    column_width = (FULL_WIDTH - 2 * 0.35) / 3
+    for index, (value, label) in enumerate(stats):
+        add_stat(slide, MARGIN + index * (column_width + 0.35), CONTENT_TOP, column_width, value, label,
+                 color=HIGHLIGHT, value_size=48, label_color='D5D9E0')
+    add_text(slide, [
+        [('1  ', {'bold': True, 'color': HIGHLIGHT}),
+         ('On this benchmark a fine-tuned specialist separates real from StyleGAN faces almost perfectly.', {})],
+        [('2  ', {'bold': True, 'color': HIGHLIGHT}),
+         ('Clean accuracy hid a fragile clue: fine detail that blur and downscaling remove. '
+          'Training on damaged images fixes much of it at no serving cost.', {})],
+        [('3  ', {'bold': True, 'color': HIGHLIGHT}),
+         ('The foundation model is less accurate but thousands of times cheaper to train, and degrades gradually.', {})],
+    ], MARGIN, 4.15, FULL_WIDTH, 2.9, size=19, color=WHITE, space_after=14)
 
-┌──────────────────────────────────────────────────┐
-│  • Random Horizontal Flip (50%)                  │
-│  • Random Rotation (±15°)                        │
-│  • Color Jitter (brightness, contrast, saturation) │
-│  • Random Crop (resize to 256, crop to 224)      │
-│  • Random Grayscale (5%)                         │
-│  • Random Erasing (10%)                          │
-│  • ImageNet Normalization                        │
-└──────────────────────────────────────────────────┘
 
-Validation/Test: Only resize (224×224) + normalize
+def slide_references(presentation, data):
+    slide = new_slide(presentation, notes='Thank the audience and invite questions.')
+    add_title(slide, 'References', 'References')
+    add_text(slide, [
+        'Durall, Keuper & Keuper (2020). Watch your up-convolution: CNN based generative deep neural networks are failing to reproduce spectral distributions. CVPR.',
+        'Karras, Laine & Aila (2019). A style-based generator architecture for generative adversarial networks. CVPR.',
+        'Ojha, Li & Lee (2023). Towards universal fake image detectors that generalize across generative models. CVPR.',
+        'Radford et al. (2021). Learning transferable visual models from natural language supervision. ICML.',
+        'Selvaraju et al. (2017). Grad-CAM: Visual explanations from deep networks via gradient-based localization. ICCV.',
+        'Tan & Le (2019). EfficientNet: Rethinking model scaling for convolutional neural networks. ICML.',
+        'Wang, Wang, Zhang, Owens & Efros (2020). CNN-generated images are surprisingly easy to spot... for now. CVPR.',
+        'xhlulu (2020). 140k Real and Fake Faces. Kaggle dataset.',
+        [('Code, notebook and full results: ', {'bold': True}), ('notebooks/deepfake_analysis.ipynb · reports/RESULTS.md · app/streamlit_app.py', {})],
+    ], MARGIN, CONTENT_TOP, FULL_WIDTH, 5.3, size=15, space_after=9)
 
-Why augment?
-• Creates training data diversity
-• Model becomes invariant to transformations
-• Reduces overfitting significantly""", top=1.2, size=17)
 
-# ============================================================
-# SLIDE 7: Training Results
-# ============================================================
-slide = add_slide_with_bg("Training")
-add_title(slide, "Training Results", top=0.3)
-add_text(slide, """Training Configuration:
-• Total Epochs: 10 (Phase 1: 3 frozen + Phase 2: 7 fine-tuning)
-• Batch Size: 32
-• Device: Apple Silicon (MPS)
+SLIDES = [slide_title, slide_question, slide_data, slide_models, slide_pipeline, slide_training, slide_test_results,
+          slide_quality, slide_cost, slide_robustness, slide_frequency, slide_fix, slide_gradcam, slide_errors,
+          slide_demo, slide_limits, slide_conclusion, slide_references]
 
-Training Progress (Fine-tuning Phase):
-┌────────┬────────────┬───────────┬──────────┬──────────┐
-│ Epoch  │ Train Loss │ Train Acc │ Val Loss │ Val Acc  │
-├────────┼────────────┼───────────┼──────────┼──────────┤
-│   9    │   0.2060   │  99.67%   │  0.3482  │  91.77%  │
-│  10    │   0.2067   │  99.61%   │  0.3450  │  91.94%  │
-└────────┴────────────┴───────────┴──────────┴──────────┘
 
-Best Checkpoint: Epoch 8 (Val Acc: 97.99%)
-Model saved: efficientnet_best.pth""", top=1.2, size=17)
+def main():
+    data = load_data()
+    presentation = Presentation()
+    presentation.slide_width, presentation.slide_height = Inches(SLIDE_WIDTH), Inches(SLIDE_HEIGHT)
+    for build_slide in SLIDES:
+        build_slide(presentation, data)
+    presentation.save(OUTPUT_PATH)
+    print(f'{len(SLIDES)} slides saved to {OUTPUT_PATH}')
 
-# ============================================================
-# SLIDE 8: Learning Curves
-# ============================================================
-slide = add_slide_with_bg("Learning Curves")
-add_title(slide, "Learning Curves", top=0.3)
-added = add_image_safe(slide, "experiments/efficientnet/training_curves.png",
-                       left=1.5, top=1.3, width=10, height=5.5)
-if not added:
-    added = add_image_safe(slide, "experiments/efficientnet/learning_curves_complete.png",
-                           left=1.5, top=1.3, width=10, height=5.5)
-if not added:
-    add_text(slide, """Loss & Accuracy curves over 10 epochs:
 
-• Training loss decreases steadily
-• Validation loss stabilizes
-• Training accuracy reaches ~99.6%
-• Validation accuracy reaches ~92-98%
-• Gap indicates slight overfitting (acceptable)""", top=2.0, size=20)
-
-# ============================================================
-# SLIDE 9: Validation Analysis
-# ============================================================
-slide = add_slide_with_bg("Validation")
-add_title(slide, "Validation Analysis", top=0.3)
-add_text(slide, """Validation Set: 20,000 images (10K real + 10K fake)
-
-Phase 1 (Frozen Backbone):
-• Quick convergence of classifier head
-• Validation accuracy: ~85-90%
-• Backbone features already useful for face analysis
-
-Phase 2 (Fine-tuning):
-• All layers adapt to deepfake-specific features
-• Validation accuracy: 91.9% → 97.99% (best)
-• Early stopping monitors val loss (patience=5)
-
-Overfitting Control:
-• Label smoothing reduces overconfidence
-• Data augmentation adds diversity
-• Dropout (0.3) in classifier
-• Weight decay (1e-4) regularization
-• Best model saved based on validation accuracy (not training)""", top=1.2, size=17)
-
-# ============================================================
-# SLIDE 10: Test Results
-# ============================================================
-slide = add_slide_with_bg("Results")
-add_title(slide, "Test Set Results (20,000 images)", top=0.3)
-add_text(slide, """
-┌─────────────────────────────────────────┐
-│         METRIC          │    VALUE       │
-├─────────────────────────┼────────────────┤
-│  Accuracy               │    98.12%      │
-│  Precision              │    96.52%      │
-│  Recall                 │    99.85%      │
-│  F1-Score               │    98.16%      │
-│  ROC-AUC                │    99.95%      │
-└─────────────────────────┴────────────────┘
-
-Key Insights:
-• 99.85% Recall → Catches almost ALL fakes (only 15 missed out of 10,000)
-• 96.52% Precision → Few false accusations
-• ROC-AUC 99.95% → Near-perfect classification ability""", top=1.0, size=18)
-
-# ============================================================
-# SLIDE 8: Confusion Matrix
-# ============================================================
-slide = add_slide_with_bg("Confusion Matrix")
-add_title(slide, "Confusion Matrix", top=0.3)
-added = add_image_safe(slide, "reports/figures/efficientnet_confusion_matrix.png", 
-                       left=3.0, top=1.5, width=7)
-if not added:
-    add_text(slide, """
-                    PREDICTED
-                 Fake    |    Real
-              ┌─────────┬──────────┐
-       Fake   │  ~9,640 │   ~360   │
-ACTUAL        ├─────────┼──────────┤
-       Real   │    ~15  │  ~9,985  │
-              └─────────┴──────────┘
-""", top=2.0, size=18)
-
-# ============================================================
-# SLIDE 9: ROC Curve
-# ============================================================
-slide = add_slide_with_bg("ROC Curve")
-add_title(slide, "ROC Curve (AUC = 0.9995)", top=0.3)
-added = add_image_safe(slide, "reports/figures/efficientnet_roc_curve.png",
-                       left=3.0, top=1.5, width=7)
-if not added:
-    add_text(slide, "ROC-AUC = 0.9995 (Near Perfect Classification)", top=3.0, size=24, color=GREEN)
-
-# ============================================================
-# SLIDE 10: Grad-CAM
-# ============================================================
-slide = add_slide_with_bg("Grad-CAM")
-add_title(slide, "Explainability: Grad-CAM Visualization", top=0.3)
-add_text(slide, "Shows WHERE the model looks to make its decision:", top=1.0, size=18)
-added = add_image_safe(slide, "reports/figures/gradcam_fake_1.png",
-                       left=0.5, top=1.8, width=6, height=3.5)
-added2 = add_image_safe(slide, "reports/figures/gradcam_real_1.png",
-                        left=6.8, top=1.8, width=6, height=3.5)
-if not added:
-    add_text(slide, """
-Grad-CAM reveals:
-• For FAKE images: Model focuses on face boundaries, eye regions
-• For REAL images: More diffuse, natural attention pattern
-• Proves model learned meaningful features (not shortcuts)""", top=2.5, size=18)
-add_text(slide, "FAKE Detection                                    REAL Detection", top=5.5, left=1.5, size=16, color=ORANGE)
-
-# ============================================================
-# SLIDE 11: Web Application
-# ============================================================
-slide = add_slide_with_bg("Demo")
-add_title(slide, "Web Application (Streamlit)", top=0.3)
-add_text(slide, """Live Demo Features:
-• Upload any face image (JPG, PNG, WebP)
-• Real-time EfficientNet-B0 inference
-• Prediction: REAL or FAKE with confidence score
-• Probability distribution visualization
-
-Tech Stack:
-• Frontend: Streamlit (Python web framework)
-• Backend: PyTorch model inference
-• Model: EfficientNet-B0 trained weights
-• Device: MPS (Apple Silicon) / CPU
-
-Command to run:
-  streamlit run app/streamlit_app.py""", top=1.2, size=18)
-
-# ============================================================
-# SLIDE 12: Limitations & Future Work
-# ============================================================
-slide = add_slide_with_bg("Limitations")
-add_title(slide, "Limitations & Future Work", top=0.3)
-add_text(slide, """Current Limitations:
-• Trained on specific GAN-generated fakes (Kaggle 2019 dataset)
-• May not detect newer AI fakes (StyleGAN3, Diffusion models)
-• Requires face-cropped images as input
-• Single-frame analysis (not video-aware)
-
-Future Improvements:
-• Train on diverse fake sources (Stable Diffusion, Midjourney, etc.)
-• Add face detection preprocessing (MTCNN/RetinaFace)
-• Video-level deepfake detection (temporal analysis)
-• Ensemble multiple models for robustness
-• Adversarial training for better generalization
-• Deploy on cloud (AWS/GCP) for production use""", top=1.2, size=18)
-
-# ============================================================
-# SLIDE 13: Project Structure
-# ============================================================
-slide = add_slide_with_bg("Structure")
-add_title(slide, "Project Structure", top=0.3)
-add_text(slide, """deepfake-detector/
-├── src/
-│   ├── models/efficientnet.py    ← Model architecture
-│   ├── config.py                 ← Hyperparameters
-│   ├── dataset.py                ← Data loading & augmentation
-│   ├── train.py                  ← Training script
-│   ├── evaluate.py               ← Evaluation & metrics
-│   ├── predict.py                ← Single image inference
-│   └── gradcam.py                ← Explainability
-├── app/streamlit_app.py          ← Web application
-├── data/processed/               ← Train/Val/Test splits
-├── saved_models/                 ← Trained weights (.pth)
-├── reports/                      ← Confusion matrix, ROC, Grad-CAM
-├── docs/                         ← Technical documentation
-└── requirements.txt              ← Python dependencies""", top=1.2, size=16)
-
-# ============================================================
-# SLIDE 14: Summary
-# ============================================================
-slide = add_slide_with_bg("Summary")
-add_title(slide, "Summary", top=0.3)
-add_text(slide, """What We Achieved:
-
-✓ Built a deepfake detection system using EfficientNet-B0
-✓ Transfer learning from ImageNet (1.2M images → 140K faces)
-✓ Two-phase training: Frozen backbone → Fine-tuning
-✓ Test Accuracy: 98.12% | F1: 98.16% | AUC: 99.95%
-✓ Recall: 99.85% (catches nearly all fakes)
-✓ Grad-CAM explainability (visual proof of model reasoning)
-✓ Streamlit web app for live inference
-✓ Professional, reproducible codebase
-
-Key Takeaway:
-Transfer learning with EfficientNet-B0 achieves excellent
-deepfake detection with only 5.3M parameters and ~10 epochs.""", top=1.2, size=18)
-
-# ============================================================
-# SLIDE 15: Thank You
-# ============================================================
-slide = add_slide_with_bg("End")
-add_title(slide, "Thank You!", top=2.5, size=48)
-add_text(slide, "Questions?", top=3.8, left=0.5, size=28, color=BLUE)
-add_text(slide, "Deep Learning Project | MSAI Program", top=5.5, left=0.5, size=18)
-
-# ============================================================
-# SAVE
-# ============================================================
-output_path = "Deepfake_Detection_Presentation.pptx"
-prs.save(output_path)
-print(f"\nPPT saved: {output_path}")
-print(f"Total slides: {len(prs.slides)}")
+if __name__ == '__main__':
+    main()
