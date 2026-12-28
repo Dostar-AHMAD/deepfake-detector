@@ -31,6 +31,11 @@ def test_available_models_skips_missing_checkpoints(tmp_path):
     assert load_app_module().available_models(tmp_path) == ['clip']
 
 
+def test_demo_samples_come_with_the_repo():
+    samples = [(label, path.name) for label, path in load_app_module().sample_test_images()]
+    assert samples == [(label, f'{number}.jpg') for label in ['real', 'fake'] for number in range(1, 5)]
+
+
 def test_app_starts_without_errors():
     app = AppTest.from_file(str(APP_PATH), default_timeout=300).run()
     assert not app.exception

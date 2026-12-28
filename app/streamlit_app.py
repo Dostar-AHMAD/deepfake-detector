@@ -8,7 +8,6 @@ Usage (from the project root, so .streamlit/config.toml is picked up):
     streamlit run app/streamlit_app.py
 """
 
-import random
 import sys
 from functools import partial
 from pathlib import Path
@@ -24,7 +23,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 
 from src.comparison import comparison_rows, load_results
 from src.config import (DEVICE, FIGURES_DIR, IMAGE_SIZE, MODEL_DISPLAY_NAMES, PREDICTION_THRESHOLD,
-                        SAVED_MODELS_DIR, TEST_DIR)
+                        SAVED_MODELS_DIR)
 from src.dataset import get_val_transforms
 from src.degradations import DEGRADATIONS
 from src.face_crop import detect_and_crop_face
@@ -34,7 +33,7 @@ from src.utils.helpers import load_checkpoint
 
 GRADCAM_MODELS = ('efficientnet', 'efficientnet_robust')
 DATASET_IMAGE_SIZE = 256  # the dataset's faces are 256 px; degradations are applied at this size, as in the test
-SAMPLES_PER_CLASS = 4
+SAMPLES_DIR = Path(__file__).parent / 'samples'  # test-set faces kept in git, so the demo needs no dataset
 DEGRADATION_LABELS = {'jpeg': 'JPEG compression (quality)', 'blur': 'Blur (sigma, pixels)',
                       'noise': 'Noise (std, 0-1 scale)', 'downscale': 'Downscale (factor)'}
 MODEL_SUMMARIES = {
@@ -52,7 +51,7 @@ def available_models(models_dir):
 
 @st.cache_resource(show_spinner='Loading models...')
 def load_model(model_name):
-    model = get_model(model_name).to(DEVICE)
+    model = get_model(model_name, pretrained=False).to(DEVICE)
     load_checkpoint(model, SAVED_MODELS_DIR / f'{model_name}_best.pth', device=DEVICE)
     return model.eval()
 
@@ -65,13 +64,7 @@ def load_comparison():
 @st.cache_data
 def sample_test_images():
     """A fixed set of test faces (label, path), so the demo works without uploads."""
-    samples = []
-    for label in ['real', 'fake']:
-        folder = TEST_DIR / label
-        if folder.exists():
-            paths = sorted(folder.iterdir())
-            samples += [(label, path) for path in random.Random(42).sample(paths, SAMPLES_PER_CLASS)]
-    return samples
+    return [(label, path) for label in ['real', 'fake'] for path in sorted((SAMPLES_DIR / label).glob('*.jpg'))]
 
 
 def to_tensor(image):
@@ -103,12 +96,12 @@ def open_image(source):
 def choose_image():
     """Image from the test-set samples or an upload, face-cropped and resized to the dataset's 256 px."""
     samples = sample_test_images()
-    sources = (['Test-set sample'] if samples else []) + ['Upload a photo']
+    sources = ['Test-set sample', 'Upload a photo']
     source = st.segmented_control('Image source', sources, default=sources[0], key='source') or sources[0]
     true_label = None
     if source == 'Test-set sample':
         index = st.selectbox('Sample', range(len(samples)),
-                             format_func=lambda i: f'{samples[i][0].title()} face #{i % SAMPLES_PER_CLASS + 1}')
+                             format_func=lambda i: f'{samples[i][0].title()} face #{samples[i][1].stem}')
         true_label, path = samples[index]
         image = open_image(path)
     else:
@@ -234,7 +227,7 @@ def main():
 
     models = available_models(SAVED_MODELS_DIR)
     if not models:
-        st.error('No trained models found in saved_models/. Train them first (see README).')
+        st.error('No trained models found in saved_models/. Download or train them first (see README).')
         st.stop()
     missing = [MODEL_DISPLAY_NAMES[name] for name in MODEL_DISPLAY_NAMES if name not in models]
     if missing:

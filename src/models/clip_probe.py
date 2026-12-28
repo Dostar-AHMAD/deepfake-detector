@@ -31,10 +31,10 @@ def imagenet_to_clip_normalization(images):
 class CLIPLinearProbe(nn.Module):
     """Frozen CLIP ViT-B/32 image encoder + trainable linear classifier."""
 
-    def __init__(self, num_classes=2):
+    def __init__(self, num_classes=2, pretrained=True):
         super().__init__()
         # OpenAI's weights were trained with QuickGELU; the plain 'ViT-B-32' config would use standard GELU.
-        clip_model = open_clip.create_model('ViT-B-32-quickgelu', pretrained='openai')
+        clip_model = open_clip.create_model('ViT-B-32-quickgelu', pretrained='openai' if pretrained else None)
         self.encoder = clip_model.visual
         for param in self.encoder.parameters():
             param.requires_grad = False

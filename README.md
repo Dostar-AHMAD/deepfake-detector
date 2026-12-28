@@ -53,11 +53,28 @@ python -m venv .venv
 .venv\Scripts\activate                     # Windows; on Linux/macOS: source .venv/bin/activate
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126   # NVIDIA GPU
 pip install -r requirements.txt
+```
+
+Tested with Python 3.12.
+
+**Trained models (needed for the demo).** The three `*_best.pth` files are too large for git, so they are attached to
+this repository's `demo-assets` release. Log in to GitHub (`gh auth login`), then run this in the project folder:
+
+```bash
+gh release download demo-assets --pattern "*_best.pth" --dir saved_models
+```
+
+Or download them from the repository's Releases page and put them in `saved_models/`. The demo then runs offline, with or
+without a GPU; its sample faces are in `app/samples/`.
+
+**Dataset (only for training, evaluation and re-running the notebook):**
+
+```bash
 python src/download_data.py                 # Kaggle download with kagglehub, or: --zip path/to/archive.zip
 ```
 
-The data goes to `data/processed/{train,val,test}/{real,fake}`. Checkpoints (`saved_models/*.pth`) are not in git
-because of their size; train them with the commands below. Apple Silicon (MPS) and CPU also work, more slowly.
+The data goes to `data/processed/{train,val,test}/{real,fake}`. To train the models
+yourself instead of downloading them, use the commands below. Apple Silicon (MPS) and CPU also work, more slowly.
 
 ## Reproduce
 

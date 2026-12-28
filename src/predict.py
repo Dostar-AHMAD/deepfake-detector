@@ -138,7 +138,7 @@ def main():
     
     # Load model
     print(f"Loading model: {args.model}")
-    model = get_model(args.model)
+    model = get_model(args.model, pretrained=False)
     model = model.to(DEVICE)
     
     checkpoint_path = args.checkpoint or SAVED_MODELS_DIR / f"{args.model}_best.pth"

@@ -9,6 +9,7 @@ The theory behind each answer is in `docs/TECHNICAL_DEEP_DIVE.md` (Chapters 15â€
 | Step | Command or action | Why |
 |---|---|---|
 | Open a terminal in the project folder | `cd deepfake-detector`, then activate the venv (`.venv\Scripts\activate`) | Everything runs from here |
+| On a new machine: get the models | README, Setup: install, then `gh release download demo-assets ...` | Do this the day before; after that the app needs no internet |
 | Start the app | `streamlit run app/streamlit_app.py` | It opens at http://localhost:8501; the first page load takes ~20 s while the models load |
 | Open the slides | `Deepfake_Detection_Presentation.pptx` | Speaker notes under each slide say what to say |
 | Open the notebook | `notebooks/deepfake_analysis.ipynb` (already run, outputs saved) | Shows the work end to end; can be re-run live (*Restart & Run All*, a few minutes) |

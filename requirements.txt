@@ -17,7 +17,7 @@ open_clip_torch>=2.20.0         # CLIP ViT-B/32 encoder (model 2)
 # Image Processing
 # -----------------------------------------------------------------------------
 Pillow>=9.5.0                   # Image loading and basic processing
-opencv-python>=4.7.0            # Computer vision library
+opencv-python>=4.8.0            # Face detection (YuNet needs 4.8 or newer)
 
 # -----------------------------------------------------------------------------
 # Data Science & ML Utilities
@@ -39,7 +39,7 @@ tqdm>=4.65.0                    # Progress bars
 # -----------------------------------------------------------------------------
 # Web Application
 # -----------------------------------------------------------------------------
-streamlit>=1.24.0               # Web app framework
+streamlit>=1.68.0               # Web app framework (version the app was tested with)
 
 # -----------------------------------------------------------------------------
 # Jupyter Notebooks

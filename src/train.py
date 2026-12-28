@@ -33,11 +33,12 @@ from src.utils.helpers import set_seed, count_parameters, save_checkpoint, Early
 from src.utils.metrics import plot_training_history
 
 
-def get_model(model_name, num_classes=2):
+def get_model(model_name, num_classes=2, pretrained=True):
+    """Build a model; pretrained=False skips the weight download when a trained checkpoint is loaded next."""
     if model_name in ('efficientnet', 'efficientnet_robust'):
-        return EfficientNetB0(num_classes=num_classes, pretrained=True)
+        return EfficientNetB0(num_classes=num_classes, pretrained=pretrained)
     if model_name == 'clip':
-        return CLIPLinearProbe(num_classes=num_classes)
+        return CLIPLinearProbe(num_classes=num_classes, pretrained=pretrained)
     raise ValueError(f"Unknown model: {model_name}. Use 'efficientnet', 'efficientnet_robust' or 'clip'.")
 
 
